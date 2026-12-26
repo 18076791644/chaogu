@@ -77,6 +77,8 @@ def replay(
     capital=50000,
     decisions=None,
     overlay=None,
+    entry_caps=None,
+    cache_horizon=15,
 ):
     cash = peak = capital
     nav, ledger, book = [], [], {}
@@ -225,6 +227,8 @@ def replay(
                 round(b.up * scale) - 1,
                 floor(early.close * scale * (1 + policy.chase) + 1e-7),
             )
+            if entry_caps and k in entry_caps:
+                cap = min(cap, entry_caps[k])
             weight = overlay.weight(code, d, dd0) if overlay else 0.2
             log.update(weight=weight)
             qty = shares(min(equity0 * weight, available), cap / scale)
@@ -262,8 +266,8 @@ def replay(
                 stale += 1
             else:
                 pos["mark"] = pos["qty"] * b.close * b.adj / pos["adj"]
-            if code not in funds and i - pos["i"] >= 15:
-                raise ValueError("extend minute cache for prolonged suspension")
+            if code not in funds and i - pos["i"] >= cache_horizon:
+                raise ValueError(f"extend minute cache for {code} from {pos['entry']}")
         equity = cash + sum(p["mark"] for p in book.values())
         peak = max(peak, equity)
         assert cash >= -1e-6 and len(book) <= 5
