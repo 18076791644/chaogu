@@ -1,0 +1,16 @@
+# 路径配置（当前代码用常量 + 环境变量 DH_PARQUET_DIR / DH_DATA_DIR 覆盖，本文件作约定文档）
+data_root: "E:/tigerboard_data"
+parquet_dir: "E:/tigerboard_data/parquet"
+meta_dir: "E:/tigerboard_data/meta"
+project_root: "D:/vibecoding_project/p1/dragon_hunter_pc"
+local_data: "D:/vibecoding_project/p1/dragon_hunter_pc/data"
+
+auction:
+  raw_dir: "D:/vibecoding_project/p1/dragon_hunter_pc/data/auction/raw"
+  snapshot_dir: "D:/vibecoding_project/p1/dragon_hunter_pc/data/auction/snapshots"
+  log_dir: "D:/vibecoding_project/p1/dragon_hunter_pc/data/auction/logs"
+  heartbeat: "D:/vibecoding_project/p1/dragon_hunter_pc/data/auction/heartbeat.json"
+
+universe:
+  market: "主板"
+  exchanges: ["SH", "SZ"]

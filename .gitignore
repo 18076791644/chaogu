@@ -1,0 +1,12 @@
+/data/
+.env*
+*.log
+*.parquet
+*.sqlite*
+*.db
+*.py[cod]
+__pycache__/
+.pytest_cache/
+.venv/
+.vscode/
+.idea/
