@@ -17,26 +17,25 @@ def original(period, kind):
 
 def build():
     OUT.mkdir(exist_ok=True)
-    stamp = OUT / "signals.sha256"
+    signals = pd.concat(
+        [
+            original(y, "orders").query("side=='buy'")[["code", "day"]]
+            for y in ("2025H2", "2026")
+        ]
+    )
+    extract(signals, RAW)
+
+
+def extract(signals, raw):
     from hashlib import sha256
 
-    key = sha256(
-        b"".join(
-            (PREV / sub / "combined_sealed_50000_orders.csv").read_bytes()
-            for sub in ["2025H2", "."]
-        )
-    ).hexdigest()
-    if RAW.exists() and stamp.exists() and stamp.read_text() == key:
+    stamp = raw.with_suffix(".sha256")
+    key = sha256(signals.to_csv(index=False).encode()).hexdigest()
+    if raw.exists() and stamp.exists() and stamp.read_text() == key:
         return
     with connect(4) as c:
         c.execute("set memory_limit='2200MB'")
         c.execute("set preserve_insertion_order=false")
-        signals = pd.concat(
-            [
-                original(y, "orders").query("side=='buy'")[["code", "day"]]
-                for y in ("2025H2", "2026")
-            ]
-        )
         c.register("signals", signals)
         c.execute(
             f"""create temp table wanted as with cal as
@@ -45,18 +44,18 @@ def build():
         select distinct code ts_code,strftime(strptime(d.cal_date,'%Y%m%d'),'%Y-%m-%d') dt
         from signals join cal a on a.cal_date=signals.day join cal d on d.i>=a.i and d.i<=a.i+15"""
         )
-        tmp = RAW.with_suffix(".tmp")
+        tmp = raw.with_suffix(".tmp")
         c.execute(
             f"""copy (select ts_code,replace(substr(trade_time,1,10),'-','') as day,
             cast(substr(trade_time,15,2) as int) as minute_no,open,high,low,close,vol,amount
             from {src('stk_mins')} m semi join wanted w on w.ts_code=m.ts_code and w.dt=substr(m.trade_time,1,10)
-            where trade_time>='2025-07-01' and trade_time<'2026-12-26' and freq='1min'
+            where trade_time>='2025-02-05' and trade_time<'2026-12-26' and freq='1min'
             and substr(trade_time,12,5) between '09:31' and '09:41'
             order by ts_code,day,minute_no) to '{tmp.as_posix()}' (format parquet,compression zstd)"""
         )
-        tmp.replace(RAW)
+        tmp.replace(raw)
         stamp.write_text(key)
-        print(c.execute(f"select count(*) from '{RAW.as_posix()}'").fetchall())
+        print(c.execute(f"select count(*) from '{raw.as_posix()}'").fetchall())
 
 
 if __name__ == "__main__":

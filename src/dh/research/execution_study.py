@@ -11,15 +11,19 @@ import pandas as pd
 
 
 def load(days):
-    df = pd.read_parquet(RAW)
-    if df.duplicated(["ts_code", "day", "minute_no"]).any():
-        raise ValueError("duplicate minute")
-    paths = {
-        (k, d): {r.minute_no: r for r in g.itertuples()}
-        for (k, d), g in df.groupby(["ts_code", "day"])
-    }
     orders = pd.concat([original(y, "orders") for y in ["2025H2", "2026"]])
     picks = orders[orders.side == "buy"].groupby("day").code.apply(list).to_dict()
+    return market_data(days, picks, RAW)
+
+
+def market_data(days, picks, raw):
+    df = pd.read_parquet(raw)
+    if df.duplicated(["ts_code", "day", "minute_no"]).any():
+        raise ValueError("duplicate minute")
+    paths = {}
+    for r in df.itertuples(index=False):
+        paths.setdefault((r.ts_code, r.day), {})[r.minute_no] = r
+    del df
     keys = pd.DataFrame(
         sorted(
             {
