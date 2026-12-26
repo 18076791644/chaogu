@@ -80,6 +80,7 @@ def replay(
     entry_caps=None,
     cache_horizon=15,
     entry_times=None,
+    exit_clock=None,
 ):
     cash = peak = capital
     nav, ledger, book = [], [], {}
@@ -106,7 +107,16 @@ def replay(
                     continue
                 first = 36
                 sealed = False
-            if sealed and not pos["pending"] and i - pos["i"] < 5:
+            custom = None
+            if exit_clock is not None and not fund and not pos["pending"]:
+                custom = exit_clock(
+                    code, d, i - pos["i"], pos, b, minutes.get(k, {}), sealed
+                )
+            if custom is not None:
+                if custom == 0:
+                    continue
+                first = custom
+            elif sealed and not pos["pending"] and i - pos["i"] < 5:
                 if exit_rule == "sealed":
                     continue
                 if exit_rule in ("model", "veto"):
