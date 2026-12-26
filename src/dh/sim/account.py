@@ -77,6 +77,7 @@ def simulate(
     *,
     exit_market=None,
     hold_sealed=False,
+    hold_decisions=None,
 ):
     """picks maps execution day to ordered symbols. No intrawindow cash recycling."""
     if exit_market is None:
@@ -93,13 +94,16 @@ def simulate(
             # Hold only on yesterday's information. A submitted exit stays pending.
             prev = market.get((code, days[i - 1]))
             if (
-                hold_sealed
-                and not pos.get("pending")
+                not pos.get("pending")
                 and i - pos["i"] < 5
                 and prev
                 and isfinite(prev.up)
                 and isfinite(prev.close)
-                and round(prev.close * 100) == round(prev.up * 100)
+                and (
+                    hold_decisions.get((code, days[i - 1]), False)
+                    if hold_decisions is not None
+                    else hold_sealed and round(prev.close * 100) == round(prev.up * 100)
+                )
             ):
                 continue
             pos["pending"] = True
