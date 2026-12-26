@@ -16,7 +16,7 @@ class Policy:
     adverse: bool = False
 
 
-def match(bars, first, qty, limit, buy, policy):
+def match(bars, first, qty, limit, buy, policy, scale=100):
     """Parent order at fixed limit. Only use full bars on the executable side.
     Buy in lots. Aggregate same-side fills before charging the minimum commission.
     """
@@ -30,20 +30,20 @@ def match(bars, first, qty, limit, buy, policy):
         ):
             continue
         mid = r.amount / r.vol
-        if not r.low - 0.005 <= mid <= r.high + 0.005:
+        if not r.low - 0.5 / scale <= mid <= r.high + 0.5 / scale:
             continue
         if buy:
-            if round(r.high * 100) > limit:
+            if round(r.high * scale) > limit:
                 continue
             if policy.adverse:
                 mid = r.high
-            px = min(limit, ceil(mid * (1 + policy.slippage) * 100 - 1e-8)) / 100
+            px = min(limit, ceil(mid * (1 + policy.slippage) * scale - 1e-8)) / scale
         else:
-            if round(r.low * 100) < limit:
+            if round(r.low * scale) < limit:
                 continue
             if policy.adverse:
                 mid = r.low
-            px = max(limit, floor(mid * (1 - policy.slippage) * 100 + 1e-8)) / 100
+            px = max(limit, floor(mid * (1 - policy.slippage) * scale + 1e-8)) / scale
         capacity = int(r.vol * policy.participation) // 100 * 100
         filled = min(capacity, left)
         if filled <= 0:
@@ -76,6 +76,7 @@ def replay(
     filter_on,
     capital=50000,
     decisions=None,
+    overlay=None,
 ):
     cash = peak = capital
     nav, ledger, book = [], [], {}
@@ -84,12 +85,24 @@ def replay(
         slots = 5 - len(book)
         budget = (nav[-1]["equity"] if nav else capital) / 5
         held = set(book)
+        equity0 = budget * 5
+        dd0 = equity0 / peak - 1
+        funds = overlay.funds if overlay else ()
+        target = overlay.targets.get(d) if overlay else None
         for code, pos in list(book.items()):
             k = code, d
             prev = market.get((code, days[i - 1]))
             b = market.get(k)
             sealed = valid(prev) and round(prev.close * 100) == round(prev.up * 100)
+            fund = code in funds
+            trim = False
+            requested = pos["qty"]
             first = 31
+            if fund:
+                if target == code and not pos["pending"]:
+                    continue
+                first = 36
+                sealed = False
             if sealed and not pos["pending"] and i - pos["i"] < 5:
                 if exit_rule == "sealed":
                     continue
@@ -114,10 +127,26 @@ def replay(
                             )
                         )
                     if hold:
-                        continue
+                        if (
+                            not overlay
+                            or not overlay.trim
+                            or pos.get("trimmed")
+                            or requested < 200
+                        ):
+                            continue
+                        early = minutes.get(k, {}).get(35)
+                        if not early or not valid(b) or not 0 < early.close < b.up:
+                            continue
+                        if (
+                            early.close * b.adj / pos["adj"] * requested
+                            < pos["cost"] * 1.10
+                        ):
+                            continue
+                        trim = True
+                        requested = max(100, requested // 300 * 100)
                 if exit_rule == "wait":
                     first = 36
-            pos["pending"] = True
+            pos["pending"] = not trim
             log = dict(
                 code=code,
                 day=d,
@@ -125,7 +154,8 @@ def replay(
                 side="sell",
                 first=first,
                 held=i - pos["i"],
-                requested=pos["qty"],
+                requested=requested,
+                trim=trim,
             )
             ledger.append(log)
             if not valid(b):
@@ -134,14 +164,17 @@ def replay(
             n, value, detail = match(
                 minutes.get(k, {}),
                 first,
-                pos["qty"],
-                round(b.down * 100) + 1,
+                requested,
+                round(b.down * (1000 if fund else 100)) + 1,
                 False,
                 policy,
+                1000 if fund else 100,
             )
             if not n:
                 log.update(status="defer")
                 continue
+            if trim:
+                pos["trimmed"] = True
             value *= b.adj / pos["adj"]
             cost = pos["cost"] * n / pos["qty"]
             pos["cost"] -= cost
@@ -158,11 +191,16 @@ def replay(
             )
             if not pos["qty"]:
                 del book[code]
-        for code in picks.get(d, []):
+        orders = list(picks.get(d, []))
+        if target and not held.intersection(funds):
+            orders.append(target)
+        for code in orders:
+            fund = code in funds
+            scale = 1000 if fund else 100
             k = code, d
             log = dict(day=d, code=code, side="buy", entry=d, first=36)
             ledger.append(log)
-            if filter_on and risk.get(d, True):
+            if not fund and filter_on and risk.get(d, True):
                 log.update(status="risk")
                 continue
             if code in held or code in book or slots <= 0:
@@ -180,19 +218,21 @@ def replay(
             ):
                 log.update(status="missing_reference")
                 continue
-            if policy.skip_limit and round(early.close * 100) >= round(b.up * 100):
+            if policy.skip_limit and round(early.close * scale) >= round(b.up * scale):
                 log.update(status="sealed_935")
                 continue
             cap = min(
-                round(b.up * 100) - 1,
-                floor(early.close * 100 * (1 + policy.chase) + 1e-7),
+                round(b.up * scale) - 1,
+                floor(early.close * scale * (1 + policy.chase) + 1e-7),
             )
-            qty = shares(min(budget, available), cap / 100)
-            log.update(requested=qty, limit=cap / 100)
+            weight = overlay.weight(code, d, dd0) if overlay else 0.2
+            log.update(weight=weight)
+            qty = shares(min(equity0 * weight, available), cap / scale)
+            log.update(requested=qty, limit=cap / scale)
             if not qty:
                 log.update(status="cash_or_lot")
                 continue
-            n, value, detail = match(path, 36, qty, cap, True, policy)
+            n, value, detail = match(path, 36, qty, cap, True, policy, scale)
             if not n:
                 log.update(status="unfilled")
                 continue
@@ -222,7 +262,7 @@ def replay(
                 stale += 1
             else:
                 pos["mark"] = pos["qty"] * b.close * b.adj / pos["adj"]
-            if i - pos["i"] >= 15:
+            if code not in funds and i - pos["i"] >= 15:
                 raise ValueError("extend minute cache for prolonged suspension")
         equity = cash + sum(p["mark"] for p in book.values())
         peak = max(peak, equity)
@@ -235,6 +275,9 @@ def replay(
                 dd=equity / peak - 1,
                 stale=stale,
                 positions=len(book),
+                fund_value=sum(
+                    pos["mark"] for code, pos in book.items() if code in funds
+                ),
                 held=",".join(sorted(book)),
             )
         )
