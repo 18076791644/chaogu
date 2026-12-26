@@ -86,6 +86,8 @@ def fetch_daily(date: str, ts_codes: list[str] | None = None, batch: int = 100,
     """腾讯批量行情快照 -> Tushare daily 口径（收盘后运行）。"""
     codes = ts_codes or load_all_ts_codes()
     res = tq.fetch_quotes(codes, source="tencent", batch=batch, workers=workers)
+    if res.get("failed"):
+        raise RuntimeError(f"行情批次失败 {res['failed']}，拒绝写入不完整日线")
     df = pd.DataFrame(res["rows"])
     if df.empty:
         return df
@@ -170,7 +172,10 @@ def fetch_limit_pools(date: str) -> pd.DataFrame:
     # 注意：跌停池用 fbt:asc 会返回空，必须 sort=fund:asc
     for u, sort, limit in (("ZT", "fbt:asc", "U"), ("ZB", "fbt:asc", "Z"), ("DT", "fund:asc", "D")):
         d = _get_json(base.format(u=u, ut=EM_UT, sort=sort, date=date))
-        pool = (d.get("data") or {}).get("pool") or []
+        payload = d.get("data") or {}
+        pool = payload.get("pool") or []
+        if "pool" not in payload or int(payload.get("tc") or 0) > len(pool):
+            raise RuntimeError(f"{u} 池未完整返回，拒绝截断数据")
         rows += _pool_rows(pool, date, limit)
         time.sleep(0.3)
     cols = [
@@ -189,6 +194,8 @@ def fetch_top_list(date: str) -> pd.DataFrame:
         "&source=WEB&client=WEB"
     )
     d = _get_json(url)
+    if int((d.get("result") or {}).get("pages") or 1) > 1:
+        raise RuntimeError("龙虎榜结果超过单页，拒绝写入不完整数据")
     data = (d.get("result") or {}).get("data") or []
     cols = [
         "trade_date", "ts_code", "name", "close", "pct_change", "turnover_rate", "amount",
@@ -238,6 +245,8 @@ def fetch_top_inst(date: str) -> pd.DataFrame:
             d = _get_json(url)
             res = d.get("result") or {}
             data = res.get("data") or []
+            if not data:
+                raise RuntimeError(f"营业部明细 {report} 第 {page} 页为空")
             for r in data:
                 amt = r.get("ACCUM_AMOUNT") or 0
                 buy = r.get("BUY")

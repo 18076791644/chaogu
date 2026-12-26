@@ -49,7 +49,7 @@ def extract_monster_streaks(u: pd.DataFrame, min_boards: int = MIN_BOARDS,
 
 def run_recall_test(save: bool = True) -> dict:
     df = add_first_board_rank(add_pool_flags(load_pool_features()))
-    u = df[(df["limit_type"] == "U") & (df["market"] == "主板")].copy()
+    u = df[(df["limit_type"] == "U") & (df["market"] == "主板") & ~df["is_st"]].copy()
     u = u.sort_values(["ts_code", "trade_date"]).reset_index(drop=True)
     u["new_streak"] = (u["limit_times"] == 1) | (u["ts_code"] != u["ts_code"].shift())
     u["streak_id"] = u["new_streak"].cumsum()

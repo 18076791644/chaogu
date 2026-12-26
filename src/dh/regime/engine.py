@@ -53,6 +53,7 @@ select trade_date,
        count(*) filter (where limit_type = 'U' and limit_times = 1) as lb1,
        count(*) filter (where limit_type = 'U' and limit_times = 2) as lb2,
        count(*) filter (where limit_type = 'U' and limit_times >= 3) as lb3p,
+       count(*) filter (where limit_type = 'Z' and market = '主板') as zha_main,
        count(*) filter (where limit_type = 'U' and market = '主板') as lu_main,
        max(case when limit_type = 'U' and market = '主板' then limit_times end) as max_lb_main,
        count(*) filter (where limit_type = 'U' and market = '主板' and limit_times = 1) as lb1_main,
@@ -177,7 +178,7 @@ def build_regime(save: bool = True) -> pd.DataFrame:
     total = (df["lu"] + df["zha"]).replace(0, np.nan)
     df["seal_rate"] = df["lu"] / total
     df["zha_rate"] = df["zha"] / total
-    total_main = (df["lu_main"] + df["zha"]).replace(0, np.nan)
+    total_main = (df["lu_main"] + df["zha_main"]).replace(0, np.nan)
     df["seal_rate_main"] = df["lu_main"] / total_main
     df["breadth"] = df["up_cnt"] / (df["up_cnt"] + df["down_cnt"]).replace(0, np.nan)
 

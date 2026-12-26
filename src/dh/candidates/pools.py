@@ -181,7 +181,8 @@ def add_first_board_rank(df: pd.DataFrame) -> pd.DataFrame:
     for c in cols:
         df[c] = np.nan
     fb_mask = (df["limit_type"] == "U") & (df["limit_times"] == 1) & (df["market"] == "主板")
-    fb = df.loc[fb_mask].copy()
+    fb_mask &= ~df["is_st"]
+    fb = df.loc[fb_mask].sort_values(["trade_date", "ts_code"]).copy()
     fb["fb_score"] = first_board_score(fb)
     fb["fb_rank"] = fb.groupby("trade_date")["fb_score"].rank(ascending=False, method="first")
     fb["fb_score_v2"] = first_board_score_v2(fb)

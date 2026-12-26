@@ -130,6 +130,7 @@ def run_round(universe: list[str], date: str, label: str, args, executor=None) -
             missing, source="sina", batch=200, workers=args.workers, executor=executor
         )
         rows += res2["rows"]
+        missing = sorted(set(universe) - {r["ts_code"] for r in rows})
         raw_text += "\n===SINA_FALLBACK===\n" + res2["raw"]
 
     raw_dir = RAW_DIR / date
@@ -138,6 +139,10 @@ def run_round(universe: list[str], date: str, label: str, args, executor=None) -
         f.write(raw_text)
 
     df = pd.DataFrame(rows)
+    if df.empty:
+        raise RuntimeError("未收到行情")
+    stamp = df["quote_time"].astype(str).str.replace(r"\D", "", regex=True)
+    stale = int((stamp.str[:8] != date).sum())
     df.insert(0, "snapshot_label", label)
     df.insert(1, "fetched_at", datetime.now().isoformat(timespec="milliseconds"))
     snap_dir = SNAP_DIR / date
@@ -149,6 +154,7 @@ def run_round(universe: list[str], date: str, label: str, args, executor=None) -
         "label": label,
         "rows": len(df),
         "missing": len(missing),
+        "stale_date": stale,
         "failed_batches": res["failed"],
         "elapsed": round(elapsed, 2),
     }
@@ -218,6 +224,8 @@ def main(argv: list[str] | None = None) -> int:
                 time.sleep((t - now).total_seconds())
             try:
                 info = run_round(universe, date, t.strftime("%H%M%S"), args, executor=executor)
+                if not info["rows"] or info["missing"] or info["stale_date"] == info["rows"]:
+                    raise RuntimeError(f"快照缺失，{info}")
                 done += 1
                 write_heartbeat(date, "running", i, len(schedule), info["rows"])
             except Exception as exc:  # noqa: BLE001
@@ -226,6 +234,9 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         executor.shutdown(wait=False)
 
+    if done != len(schedule):
+        write_heartbeat(date, "partial", done, len(schedule), 0, error="存在失败或跳过的轮次")
+        return 1
     write_heartbeat(date, "done", len(schedule), len(schedule), 0)
     logger.info("完成：%d/%d 轮", done, len(schedule))
     return 0

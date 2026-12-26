@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import tempfile
 import sys
 import time
 from datetime import datetime
@@ -26,15 +27,14 @@ if str(PROJECT_ROOT / "src") not in sys.path:
 
 import pandas as pd  # noqa: E402
 
-from dh.data.duck import connect, src  # noqa: E402
+from dh.data.duck import INC_DIR, INCREMENTAL, connect, history as src  # noqa: E402
 from dh.live import free_daily as fd  # noqa: E402
 
-INC_DIR = PROJECT_ROOT / "data" / "incremental"
 PARQ_DIR = INC_DIR / "parquet"
 LOG_DIR = INC_DIR / "logs"
 HEARTBEAT = INC_DIR / "heartbeat.json"
 
-TABLES = ("daily", "limit_list_d", "top_list", "top_inst")
+TABLES = INCREMENTAL
 
 
 def log(msg: str) -> None:
@@ -50,6 +50,9 @@ def latest_trade_date() -> str:
     con = connect()
     today = datetime.now().strftime("%Y%m%d")
     now = datetime.now()
+    last = con.execute(f"select max(cal_date) from {src('trade_cal')} where exchange='SSE'").fetchone()[0]
+    if not last or last < today:
+        raise RuntimeError(f"交易日历只到 {last}，请更新后同步，避免覆盖旧数据")
     d = con.execute(
         f"select max(cal_date) from {src('trade_cal')} where exchange='SSE' and is_open=1 and cal_date <= ?",
         [today],
@@ -62,21 +65,83 @@ def latest_trade_date() -> str:
     return d
 
 
+def publish(df: pd.DataFrame, table: str, date: str) -> Path:
+    if df.empty or not df["trade_date"].astype(str).eq(date).all() or df["ts_code"].isna().any():
+        raise ValueError(f"{table} 返回空表、日期不符或缺少代码")
+    if table in ("daily", "limit_list_d") and df.duplicated(["ts_code", "trade_date"]).any():
+        raise ValueError("股票日键重复")
+    if table == "daily":
+        if not df["close"].gt(0).all():
+            raise ValueError("日线收盘价异常")
+        with connect() as con:
+            base = src('daily')
+            count = con.execute(f"""select count(*) from {base}
+                where trade_date=(select max(trade_date) from {base} where trade_date<=?)""",
+                [date]).fetchone()[0]
+        if count and len(df) < count * 0.95:
+            raise ValueError(f"日线仅 {len(df)} 条，历史参考 {count}，暂不发布")
+    out = PARQ_DIR / table / date[:6] / f"{date}.parquet"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+        stage = Path(tmp) / "pending.tmp"
+        df.to_parquet(stage, index=False)
+        stage.replace(out)
+    return out
+
+
+def refresh(date):
+    """只在新增交易日完成双表同步后刷新派生数据。"""
+    from dh.data.duck import DERIVED_DIR, src as merged
+    with connect() as c:
+        if c.execute(f"select max(trade_date) from {src('daily')}").fetchone()[0] >= date:
+            return "historical"
+        missing = c.execute(f"""
+            with dates as (select cal_date d from {src('trade_cal')} where exchange='SSE'
+              and is_open=1 and cal_date > (select max(trade_date) from {src('daily')})
+              and cal_date<=?)
+            select d from dates where d not in (select distinct trade_date from {merged('daily')})
+               or d not in (select distinct trade_date from {merged('limit_list_d')})
+        """,[date]).fetchall()
+        if missing:
+            raise RuntimeError(f"日线或涨跌停池缺少交易日 {missing[:5]}")
+    # SQL templates bind source paths at import time.
+    from dh.data.limit_events import build_limit_events
+    from dh.regime.engine import build_regime
+    DERIVED_DIR.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=DERIVED_DIR) as tmp:
+        for name,build in [('limit_events',build_limit_events),('regime_daily',build_regime)]:
+            df=build(save=False)
+            if date not in set(df.trade_date):
+                raise RuntimeError(f"{name} 未覆盖 {date}")
+            df.to_parquet(Path(tmp)/f"{name}.parquet",index=False,compression="zstd")
+        for path in Path(tmp).glob("*.parquet"):
+            path.replace(DERIVED_DIR/path.name)
+    return "updated"
+
+
 def sync(date: str, tables: tuple[str, ...] = TABLES) -> dict:
     summary: dict = {"date": date, "tables": {}, "started_at": datetime.now().isoformat(timespec="seconds")}
     for t in tables:
         t0 = time.time()
         try:
             df = fd.FETCHERS[t](date)
-            out = PARQ_DIR / t / date[:6] / f"{date}.parquet"
-            out.parent.mkdir(parents=True, exist_ok=True)
-            df.to_parquet(out, index=False)
+            out = publish(df, t, date)
             rec = {"rows": int(len(df)), "seconds": round(time.time() - t0, 1), "path": str(out)}
             summary["tables"][t] = rec
             log(f"[sync] {date} {t}: rows={rec['rows']} ({rec['seconds']}s)")
         except Exception as exc:  # noqa: BLE001
             summary["tables"][t] = {"error": str(exc)[:300]}
             log(f"[sync] {date} {t} ERROR: {exc}")
+    summary["ok"] = bool(tables) and all("error" not in r for r in summary["tables"].values())
+    INC_DIR.mkdir(parents=True, exist_ok=True)
+    if all(k in summary["tables"] and "error" not in summary["tables"][k]
+           for k in ("daily", "limit_list_d")):
+        try:
+            summary["derived"] = refresh(date)
+        except Exception as exc:
+            summary["ok"] = False
+            summary["derived_error"] = str(exc)[:300]
+            log(f"[refresh] {date} ERROR: {exc}")
     summary["done_at"] = datetime.now().isoformat(timespec="seconds")
     HEARTBEAT.write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
     return summary
@@ -197,14 +262,24 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--reconcile", action="store_true", help="只做对账（不重新抓取）")
     args = ap.parse_args(argv)
     date = args.date or latest_trade_date()
+    if not date or len(date) != 8 or not date.isdigit():
+        ap.error("日期必须为 YYYYMMDD")
     if args.reconcile:
         r = reconcile(date)
         print(json.dumps(r, ensure_ascii=True, indent=1, default=str))
         return 0
     tables = tuple(t.strip() for t in args.tables.split(",") if t.strip())
+    if not tables or set(tables)-set(TABLES):
+        ap.error("未知表名")
+    with connect() as c:
+        if not c.execute(f"select 1 from {src('trade_cal')} where exchange='SSE' and is_open=1 and cal_date=?", [date]).fetchone():
+            ap.error("交易日历未覆盖该日期或非交易日")
+    if 'daily' in tables and (date != datetime.now().strftime('%Y%m%d') or datetime.now().strftime('%H%M') < '1530'):
+        log("日线快照仅支持交易日当天15:30后，跳过历史日期以防覆盖")
+        return 1 if args.date else 0
     s = sync(date, tables)
     print(json.dumps(s, ensure_ascii=True, indent=1, default=str))
-    return 0
+    return 0 if s["ok"] else 1
 
 
 if __name__ == "__main__":

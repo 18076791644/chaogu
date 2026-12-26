@@ -36,7 +36,23 @@ def glob(name: str) -> str:
     return f"{PARQUET_DIR}/{name}/**/*.parquet".replace("\\", "/")
 
 
+INC_DIR = Path(os.environ.get("DH_INC_DIR", PROJECT_ROOT / "data" / "incremental"))
+INCREMENTAL = ("daily", "limit_list_d", "top_list", "top_inst")
+
+
 def src(name: str) -> str:
+    """按整日合并，历史源优先，保留龙虎榜同一股票的多条明细。"""
+    base = history(name)
+    folder = INC_DIR / "parquet" / name
+    if name not in INCREMENTAL or not any(folder.glob("*/*.parquet")):
+        return base
+    pattern = folder.as_posix().replace("'", "''") + "/*/*.parquet"
+    return f"""(select * from {base} union all by name
+        select i.* from read_parquet('{pattern}', union_by_name=true) i
+        anti join (select distinct trade_date from {base}) h using (trade_date))"""
+
+
+def history(name: str) -> str:
     """给 SQL 用的 read_parquet 表达式（优先 clean 单文件，提速 10-20x）。"""
     cf = clean_file(name)
     if cf.is_file():
