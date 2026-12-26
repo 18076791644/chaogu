@@ -46,7 +46,7 @@ def shares(budget, px, costs=True):
     return qty
 
 
-def outcome(code, i, days, market):
+def outcome(code, i, days, market, *, exit_market=None, max_days=None):
     """Label for one hypothetical 10k order. Store when its outcome became knowable."""
     if i + 1 >= len(days):
         return None, None
@@ -55,8 +55,11 @@ def outcome(code, i, days, market):
     if px is None or not (qty := shares(10000, px)):
         return None, None
     cost = qty * px + fee(qty * px, True)
-    for j in range(i + 2, len(days)):
-        sb = market.get((code, days[j]))
+    if exit_market is None:
+        exit_market = market
+    stop = min(len(days), i + 2 + max_days) if max_days else len(days)
+    for j in range(i + 2, stop):
+        sb = exit_market.get((code, days[j]))
         sell, _ = price(sb, False)
         if sell is not None:
             value = qty * sell * sb.adj / bar.adj
@@ -64,8 +67,20 @@ def outcome(code, i, days, market):
     return None, None
 
 
-def simulate(days, market, picks, capital=50000, slots=5, costs=True):
+def simulate(
+    days,
+    market,
+    picks,
+    capital=50000,
+    slots=5,
+    costs=True,
+    *,
+    exit_market=None,
+    hold_sealed=False,
+):
     """picks maps execution day to ordered symbols. No intrawindow cash recycling."""
+    if exit_market is None:
+        exit_market = market
     slip = 0.001 if costs else 0.0
     cash = peak = float(capital)
     book, ledger, nav = {}, [], []
@@ -75,7 +90,20 @@ def simulate(days, market, picks, capital=50000, slots=5, costs=True):
         owned = set(book)
         budget = (nav[-1]["equity"] if nav else capital) / slots
         for code, pos in list(book.items()):
-            b = market.get((code, day))
+            # Hold only on yesterday's information. A submitted exit stays pending.
+            prev = market.get((code, days[i - 1]))
+            if (
+                hold_sealed
+                and not pos.get("pending")
+                and i - pos["i"] < 5
+                and prev
+                and isfinite(prev.up)
+                and isfinite(prev.close)
+                and round(prev.close * 100) == round(prev.up * 100)
+            ):
+                continue
+            pos["pending"] = True
+            b = exit_market.get((code, day))
             px, status = price(b, False, slip)
             row = dict(
                 day=day,
