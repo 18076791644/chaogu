@@ -79,6 +79,7 @@ def replay(
     overlay=None,
     entry_caps=None,
     cache_horizon=15,
+    entry_times=None,
 ):
     cash = peak = capital
     nav, ledger, book = [], [], {}
@@ -196,11 +197,14 @@ def replay(
         orders = list(picks.get(d, []))
         if target and not held.intersection(funds):
             orders.append(target)
+        if entry_times:
+            orders.sort(key=lambda code: entry_times.get((code, d), 35))
         for code in orders:
             fund = code in funds
             scale = 1000 if fund else 100
             k = code, d
-            log = dict(day=d, code=code, side="buy", entry=d, first=36)
+            observed = entry_times.get(k, 35) if entry_times else 35
+            log = dict(day=d, code=code, side="buy", entry=d, first=observed + 1)
             ledger.append(log)
             if not fund and filter_on and risk.get(d, True):
                 log.update(status="risk")
@@ -211,7 +215,7 @@ def replay(
             slots -= 1
             b = market.get(k)
             path = minutes.get(k, {})
-            early = path.get(35)
+            early = path.get(observed)
             if (
                 not valid(b)
                 or not early
@@ -236,7 +240,7 @@ def replay(
             if not qty:
                 log.update(status="cash_or_lot")
                 continue
-            n, value, detail = match(path, 36, qty, cap, True, policy, scale)
+            n, value, detail = match(path, observed + 1, qty, cap, True, policy, scale)
             if not n:
                 log.update(status="unfilled")
                 continue

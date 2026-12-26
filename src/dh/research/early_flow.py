@@ -280,11 +280,21 @@ def extend(env, plans):
 
 
 def evaluate(
-    env, base, o, plan, lo=0.02, hi=0.04, pol=Policy(), save=None, capital=50000
+    env,
+    base,
+    o,
+    plan,
+    lo=0.02,
+    hi=0.04,
+    pol=Policy(),
+    save=None,
+    capital=50000,
+    folder=OUT,
 ):
     days, m, p, risk, pred = env
     picks = {d: list(cs) for d, cs in base.items()}
     caps = {}
+    times = {}
     ref = {}
     for r in plan.itertuples():
         if r.ts_code in picks.get(r.dt, []):
@@ -292,6 +302,7 @@ def evaluate(
         picks.setdefault(r.dt, []).append(r.ts_code)
         caps[r.ts_code, r.dt] = floor(r.pre_close * (1 + hi) * 100 + 1e-7)
         ref[r.ts_code, r.dt] = r.pre_close
+        times[r.ts_code, r.dt] = getattr(r, "decision", 35)
     overlay = replace(o, added=frozenset(caps))
     # Same veto exit as v4. On missing predictions use its sealed-close fallback.
     nav, orders = replay(
@@ -307,6 +318,7 @@ def evaluate(
         capital,
         overlay=overlay,
         entry_caps=caps,
+        entry_times=times,
         cache_horizon=45,
     )
     v = pd.DataFrame(nav)
@@ -316,9 +328,9 @@ def evaluate(
     buys = new[new.status.isin(["buy", "partial_buy"])]
     gain = [r.amount / r.qty / ref[r.code, r.day] - 1 for r in buys.itertuples()]
     if save:
-        v.to_csv(OUT / (save + "_nav.csv"), index=False)
+        v.to_csv(folder / (save + "_nav.csv"), index=False)
         t.loc[buys.index, "actual_gain"] = gain
-        t.to_csv(OUT / (save + "_orders.csv"), index=False)
+        t.to_csv(folder / (save + "_orders.csv"), index=False)
     pnl = (
         new[new.side == "sell"].groupby(["entry", "code"]).pnl.sum(min_count=1).dropna()
     )
