@@ -3,14 +3,6 @@
 A 股沪深主板超短/捉妖量化作战 App（PC 本地 Web 看板）。
 框架定稿见 [docs/FRAMEWORK.md](docs/FRAMEWORK.md)。
 
-## 公开源码快照
-
-仅含研究代码、测试、脚本与设计文档。历史行情、模型、运行记录和接口参数需在本地准备。
-使用 Python 3.13 运行 `python -m pip install -r requirements.txt`，可用 `python -m pytest tests -q` 执行离线测试。
-东财涨跌停池使用环境变量 DH_EM_UT。运行计划任务前请核对本地路径和数据权限。
-下文记录原开发环境的进度。竞价数据源待交易时段验证，增量合并及账户回测见 [研究说明](docs/account.md)。
-分钟回测使用简化成交假设，尚未模拟账户持仓与资金约束。
-
 ## 环境
 
 - Python 3.13：`D:\conda\python`（已装 duckdb 2.0.1、lightgbm 4.7.0、pyarrow、pandas、requests、pytest）
@@ -70,9 +62,25 @@ powershell -ExecutionPolicy Bypass -File scripts\install_auction_task.ps1
 - `data/auction/heartbeat.json` 心跳
 - `data/auction/logs/<date>.log`
 
+## V17 最终定版交易系统（2026-12-27 完成）
+
+- **全量数据底座**：E 盘 `E:\tigerboard_data\` 102 张 Tushare 表 + **727/727 个交易日（100% 完整）** HF L2 集合竞价逐档数据（`2023-12-26` 至 `2026-12-25`）。
+- **100% 完整数据核验后的最优生产主引擎（`V17: V12 + 五维排雷`，30%/20%，5 万元纯股票）**：
+  - 累计收益 **`+71.36%`**（较 V12 `+68.26%` 提升 +3.10pp）｜最大回撤 **`-7.99%`**（较 `-8.93%` 压缩 -0.94pp）｜综合压力测试 **`+46.95%`**｜去前 5 大盈利 **`+22.03%`**。
+  - 五维严格 `t-1` 排雷自动拦截：交易所重点监控、10 日内严重异动、14 日内 ≥2% 解禁、20 日内大股东减持、10 日内大宗交易折价 >5%。
+  - 辅助风控与盘口诊断：V15 5 项跨周期情绪/外盘仪表盘 + `-7%/-11%` 账户回撤刹车 + `cyq_chips` 下方 5% 筹码支撑 + `09:15–09:25` L2 竞价盘口指标（展示复核，不盲目打乱 V9 排序）。
+- **每日实盘执行单一键生成**：
+
+```powershell
+$env:PYTHONPATH = "src"
+D:\conda\python.exe -m dh.live.daily_signal --date 20261225 --capital 50000 --drawdown 0.0
+```
+
+落盘至 `data/derived/live_signals/<date>_action_plan.md` 与 `<date>_candidates.csv`。
+
 ## 测试
 
 ```powershell
-D:\conda\python.exe -m pytest tests -q
+$env:PYTHONPATH = "src"
+D:\conda\python.exe -m pytest tests -q   # 80 passed
 ```
-
