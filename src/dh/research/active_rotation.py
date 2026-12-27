@@ -120,6 +120,7 @@ def simulate(
     output_dir=OUT,
     cache_horizon=45,
     entry_times=None,
+    exit_override=None,
 ):
     days, m, p, risk, forecasts = env
     picks = {d: list(cs) for d, cs in base.items()}
@@ -133,6 +134,10 @@ def simulate(
         picks = {d: [c for c in cs if (d, c) not in omit] for d, cs in picks.items()}
 
     def exit_clock(code, d, age, pos, b, path, sealed):
+        if exit_override is not None:
+            override = exit_override(code, d, age, pos, b, path, sealed)
+            if override is not None:
+                return override
         if (pos["entry"], code) not in extra:
             return None
         if age >= max_age:
