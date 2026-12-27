@@ -135,11 +135,52 @@ def generate_daily_plan(
 
     lines += [
         "",
-        "## 三、风控执行铁律",
+        "## 三、三赛道低位高辨识度捉妖精排榜（09:40 观察 + 盘中 +5% 扫板触发）",
         "",
-        "1. **买单窗口**：09:36–09:40 限价（`min(涨停价-0.01, 09:35现价×1.01)`），封死涨停绝不追单。",
-        "2. **退出纪律**：未封板且收盘浮亏 ≥3% 或浮盈 ≥15%，次日开盘止损/止盈；封板续持；最迟第 3 个交易日开盘退出。",
-        "3. **盘口复核**：若 L2 撤单回落 >3% 且买盘失衡为负，谨慎人工复核避免诱多陷阱。",
+    ]
+    mr_path = DERIVED_DIR / "monster_ranker/tracks_oof_25_26.parquet"
+    if mr_path.exists():
+        mr = pd.read_parquet(mr_path)
+        mr_day = mr[mr["dt"] == dt].copy()
+        if len(mr_day) > 0:
+            mr_day = mr_day.merge(day_rc, on="ts_code", how="left")
+            track_titles = [
+                ("T1_Relay_1to2", "赛道 A · 1进2 换手二板龙头（样本外妖股战役 Top-3 命中 30.8%，Top-5 命中 56.2%）"),
+                ("T2_Washout_NRev", "赛道 B · 首板洗盘龙回头反包（样本外 AUC 0.76，多头期 5 日正收益 +1.10%）"),
+                ("T3_Hot_Core", "赛道 C · 百亿人气中军反包（样本外妖股战役 Top-3 命中 39.8%，Top-5 命中 51.1%）"),
+            ]
+            for tkey, ttitle in track_titles:
+                sub = mr_day[mr_day["track"] == tkey].sort_values("rk").head(5)
+                lines.append(f"### {ttitle}")
+                if len(sub) == 0:
+                    lines.append("_当日无满足条件的候选。_\n")
+                    continue
+                lines += [
+                    "| 名次 | 代码 | 名称 | 09:40现价(涨幅) | +5%点火触发价 | 10分钟成交 | 单分爆量 | 人气热榜 | 排雷状态 |",
+                    "|---:|---|---|---:|---:|---:|---:|---:|---|",
+                ]
+                for r in sub.itertuples():
+                    vlist = veto_reasons(r)
+                    st = "✅ 通过" if not vlist else "⛔ " + "/".join(vlist)
+                    trig5 = round(r.pre_close * 1.05, 2)
+                    hot_tag = f"Top{int(round(1.0/r.hot_max))}" if r.hot_max > 0 else "—"
+                    lines.append(
+                        f"| {int(r.rk)} | `{r.ts_code}` | {r.name} | {r.px40:.2f} ({r.gain40*100:+.2f}%) | "
+                        f"**{trig5:.2f}** | {r.cash10/1e8:.2f}亿 | {r.max_1m_amt/1e4:.0f}万 | {hot_tag} | {st} |"
+                    )
+                lines.append("")
+        else:
+            lines.append("_当日暂无 09:40 捉妖精排缓存。_")
+    else:
+        lines.append("_未找到 `tracks_oof_25_26.parquet`，请先运行 `python -m dh.research.monster_ranker`。_")
+
+    lines += [
+        "",
+        "## 四、风控执行铁律",
+        "",
+        "1. **主引擎买单窗口**：09:36–09:40 限价（`min(涨停价-0.01, 09:35现价×1.01)`），封死涨停绝不追单。",
+        "2. **捉妖榜盘中点火纪律**：观察池内个股未过 `+5%` 点火触发价不提前盲买；盘中放量突破触发价且排雷通过时方可轻仓跟随。",
+        "3. **退出纪律**：未封板且收盘浮亏 ≥3% 或浮盈 ≥15%，次日开盘止损/止盈；封板续持；最迟第 3 个交易日开盘退出。",
     ]
 
     md_path = LIVE_OUT / f"{dt}_action_plan.md"
