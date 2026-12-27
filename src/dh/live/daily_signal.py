@@ -25,6 +25,9 @@ def compute_position_size(capital: float, budget_frac: float, price: float, draw
 
 def veto_reasons(row) -> list[str]:
     """Return human-readable list of triggered point-in-time minefield vetoes."""
+    fields = ("in_alert", "recent_high_shock", "unlock_14d_ratio", "recent_reduce", "block_min_disc")
+    if any(pd.isna(getattr(row, field, None)) for field in fields):
+        return ["风险数据缺失"]
     reasons = []
     if getattr(row, "in_alert", 0) >= 1:
         reasons.append("交易所重点监控")
@@ -68,7 +71,7 @@ def generate_daily_plan(
     day_rc = rc[rc["dt"] == dt].drop(columns=["dt"])
 
     if len(day_cand) > 0:
-        day_cand = day_cand.merge(day_auc, on="ts_code", how="left").merge(day_rc, on="ts_code", how="left")
+        day_cand = day_cand.merge(day_auc, on="ts_code", how="left").merge(day_rc, on="ts_code", how="left", validate="m:1")
         day_cand["learned_r"] = day_cand["learned"].rank(pct=True)
         day_cand["v9_score"] = 0.8 * day_cand["leader"] + 0.2 * day_cand["learned_r"]
         day_cand["veto_list"] = [veto_reasons(r) for r in day_cand.itertuples()]
@@ -135,19 +138,22 @@ def generate_daily_plan(
 
     lines += [
         "",
-        "## 三、三赛道低位高辨识度捉妖精排榜（09:40 观察 + 盘中 +5% 扫板触发）",
+        "## 三、三赛道低位高辨识度捉妖精排榜（09:40 观察，仓位为零）",
         "",
     ]
     mr_path = DERIVED_DIR / "monster_ranker/tracks_oof_25_26.parquet"
     if mr_path.exists():
         mr = pd.read_parquet(mr_path)
+        if "buyable41" not in mr.columns:
+            lines.append("旧版排名使用了下一分钟成交信息，请重建观察榜。")
+            mr = mr.iloc[:0]
         mr_day = mr[mr["dt"] == dt].copy()
         if len(mr_day) > 0:
-            mr_day = mr_day.merge(day_rc, on="ts_code", how="left")
+            mr_day = mr_day.merge(day_rc, on="ts_code", how="left", validate="m:1")
             track_titles = [
-                ("T1_Relay_1to2", "赛道 A · 1进2 换手二板龙头（样本外妖股战役 Top-3 命中 30.8%，Top-5 命中 56.2%）"),
-                ("T2_Washout_NRev", "赛道 B · 首板洗盘龙回头反包（样本外 AUC 0.76，多头期 5 日正收益 +1.10%）"),
-                ("T3_Hot_Core", "赛道 C · 百亿人气中军反包（样本外妖股战役 Top-3 命中 39.8%，Top-5 命中 51.1%）"),
+                ("T1_Relay_1to2", "赛道 A · 1进2 换手二板龙头"),
+                ("T2_Washout_NRev", "赛道 B · 首板洗盘龙回头反包"),
+                ("T3_Hot_Core", "赛道 C · 百亿人气中军反包"),
             ]
             for tkey, ttitle in track_titles:
                 sub = mr_day[mr_day["track"] == tkey].sort_values("rk").head(5)
@@ -156,17 +162,16 @@ def generate_daily_plan(
                     lines.append("_当日无满足条件的候选。_\n")
                     continue
                 lines += [
-                    "| 名次 | 代码 | 名称 | 09:40现价(涨幅) | +5%点火触发价 | 10分钟成交 | 单分爆量 | 人气热榜 | 排雷状态 |",
-                    "|---:|---|---|---:|---:|---:|---:|---:|---|",
+                    "| 名次 | 代码 | 名称 | 09:40现价(涨幅) | 10分钟成交 | 单分爆量 | 人气热榜 | 排雷状态 |",
+                    "|---:|---|---|---:|---:|---:|---:|---|",
                 ]
                 for r in sub.itertuples():
                     vlist = veto_reasons(r)
                     st = "✅ 通过" if not vlist else "⛔ " + "/".join(vlist)
-                    trig5 = round(r.pre_close * 1.05, 2)
                     hot_tag = f"Top{int(round(1.0/r.hot_max))}" if r.hot_max > 0 else "—"
                     lines.append(
                         f"| {int(r.rk)} | `{r.ts_code}` | {r.name} | {r.px40:.2f} ({r.gain40*100:+.2f}%) | "
-                        f"**{trig5:.2f}** | {r.cash10/1e8:.2f}亿 | {r.max_1m_amt/1e4:.0f}万 | {hot_tag} | {st} |"
+                        f"{r.cash10/1e8:.2f}亿 | {r.max_1m_amt/1e4:.0f}万 | {hot_tag} | {st} |"
                     )
                 lines.append("")
         else:
@@ -179,7 +184,7 @@ def generate_daily_plan(
         "## 四、风控执行铁律",
         "",
         "1. **主引擎买单窗口**：09:36–09:40 限价（`min(涨停价-0.01, 09:35现价×1.01)`），封死涨停绝不追单。",
-        "2. **捉妖榜盘中点火纪律**：观察池内个股未过 `+5%` 点火触发价不提前盲买；盘中放量突破触发价且排雷通过时方可轻仓跟随。",
+        "2. **捉妖榜仅供观察**。排名反映形态相似度，候选的未来收益仍需独立验证。",
         "3. **退出纪律**：未封板且收盘浮亏 ≥3% 或浮盈 ≥15%，次日开盘止损/止盈；封板续持；最迟第 3 个交易日开盘退出。",
     ]
 

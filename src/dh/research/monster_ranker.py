@@ -60,7 +60,7 @@ FEATURES = [
 
 def engineer_features(raw: pd.DataFrame) -> pd.DataFrame:
     """Compute strictly <= 09:40 recognition, popularity, L2, and 10-min ignition features."""
-    df = raw[raw["buyable41"] & (~raw["name"].fillna("").str.contains("ST"))].copy()
+    df = raw[~raw["sealed40"].fillna(True) & ~raw["name"].fillna("").str.contains("ST")].copy()
     df["accel_5m"] = df["cash_36_40"] / (df["cash5"] + 1e5)
     df["burst_1m_ratio"] = df["max_1m_amt"] / (df["avg_amt20"] * 1000.0 / 240.0 + 1e4)
     df["log_max_1m"] = np.log1p(df["max_1m_amt"].clip(lower=0))
@@ -99,12 +99,13 @@ def track_masks(df: pd.DataFrame) -> dict[str, pd.Series]:
     }
 
 
-def train_and_evaluate() -> pd.DataFrame:
+def train_and_evaluate(*, wide=False) -> pd.DataFrame:
     """Run strict quarterly purged walk-forward LambdaRank + Classifier + Regressor per track."""
     warnings.filterwarnings("ignore")
-    OUT.mkdir(parents=True, exist_ok=True)
+    output = OUT / "wide" if wide else OUT
+    output.mkdir(parents=True, exist_ok=True)
     df = engineer_features(pd.read_parquet(POOL_PATH))
-    masks = track_masks(df)
+    masks = {"T4_Wide": df.dt.notna()} if wide else track_masks(df)
 
     all_preds = []
     summary_rows = []
@@ -124,7 +125,7 @@ def train_and_evaluate() -> pd.DataFrame:
 
         for _, g in sub[sub["dt"] >= "20250101"].groupby("q"):
             start = g["dt"].min()
-            tr = sub[(sub["dt15"].fillna("99999999") < start) & sub["ret3_41"].notna()]
+            tr = sub[(sub["dt15"].fillna("99999999") < start) & sub["ret3_41"].notna() & sub["buyable41"]]
             if len(tr) < 150:
                 continue
             grp = tr.groupby("dt", sort=False).size().to_numpy()
@@ -206,6 +207,8 @@ def train_and_evaluate() -> pd.DataFrame:
                     "p_mon",
                     "e_ret",
                     "score",
+                    "buyable41",
+                    "dt15",
                     "lim_today",
                     "is_true_monster_entry",
                     "ret3_41",
@@ -214,7 +217,7 @@ def train_and_evaluate() -> pd.DataFrame:
             ]
         )
 
-        ev_eval = ev[ev["dt"] <= "20261204"].copy()
+        ev_eval = ev[ev["dt15"].notna() & (ev["dt"] <= "20261204")].copy()
         m_ev = ev_eval[ev_eval["is_true_monster_entry"]].sort_values(["ts_code", "dt"]).copy()
         m_ev["dt_dt"] = pd.to_datetime(m_ev["dt"])
         m_ev["cid"] = (
@@ -241,9 +244,9 @@ def train_and_evaluate() -> pd.DataFrame:
         )
 
     preds = pd.concat(all_preds, ignore_index=True)
-    preds.to_parquet(PRED_PATH, index=False)
+    preds.to_parquet(output / PRED_PATH.name, index=False)
     summary = pd.DataFrame(summary_rows)
-    summary.to_csv(OUT / "summary.csv", index=False)
+    summary.to_csv(output / "summary.csv", index=False)
     return summary
 
 

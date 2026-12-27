@@ -34,3 +34,9 @@ def test_generate_daily_plan_latest():
     txt = p.read_text(encoding="utf8")
     assert "猎龙台 V17 每日实盘执行单 · 20261225" in txt
     assert "大盘与快节奏情绪仪表盘" in txt
+    assert "09:40 观察，仓位为零" in txt
+    assert "捉妖榜仅供观察" in txt
+
+
+def test_missing_risk_is_unknown():
+    assert veto_reasons(SimpleNamespace(in_alert=float("nan"))) == ["风险数据缺失"]
