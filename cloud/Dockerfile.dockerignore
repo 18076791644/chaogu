@@ -1,0 +1,10 @@
+**
+!src/
+!src/**/*.py
+!cloud/
+!cloud/*.py
+!cloud/requirements.txt
+!cloud/mobile/
+!cloud/mobile/**
+**/__pycache__
+**/.env*

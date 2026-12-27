@@ -1,0 +1,44 @@
+x-common: &common
+  build:
+    context: ..
+    dockerfile: cloud/Dockerfile
+  image: dragon-mobile:local
+  volumes:
+    - ../data/cloud:/data
+  restart: unless-stopped
+  init: true
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options:
+      max-size: 5m
+      max-file: '3'
+services:
+  market:
+    <<: *common
+    environment:
+      DATAAPI_TOKEN: ${DATAAPI_TOKEN:?set provider token}
+  push:
+    <<: *common
+    command: python cloud/push.py
+    environment:
+      PUSH_CONTACT: ${PUSH_CONTACT:?set mailto contact}
+  web:
+    <<: *common
+    command: python cloud/api.py
+    environment:
+      BIND: 0.0.0.0
+      DRAGON_KEY: ${DRAGON_KEY:?generate private key}
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      SITE: ${SITE:?set domain}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - tls:/data
+volumes:
+  tls:

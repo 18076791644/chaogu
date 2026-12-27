@@ -1,0 +1,143 @@
+"""Single-owner mobile API. Expose only through HTTPS."""
+
+from state import db, put, get, alert, day, now
+from flask import Flask, request, abort, send_from_directory
+import secrets, os, re
+from pathlib import Path
+from urllib.parse import urlsplit
+
+app = Flask(__name__, static_folder=None)
+app.config["MAX_CONTENT_LENGTH"] = 16384
+ROOT = Path(__file__).parent / "mobile"
+
+
+@app.before_request
+def auth():
+    if request.path.startswith("/api/"):
+        token = os.environ.get("DRAGON_KEY", "")
+        if len(token) < 32 or not secrets.compare_digest(
+            request.headers.get("Authorization", "").encode(),
+            ("Bearer " + token).encode(),
+        ):
+            abort(401)
+        if request.method == "POST" and not request.is_json:
+            abort(415)
+
+
+@app.after_request
+def headers(resp):
+    resp.headers.update(
+        {
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'",
+        }
+    )
+    return resp
+
+
+@app.get("/")
+@app.get("/<name>")
+def static_file(name="index.html"):
+    if name not in (
+        "index.html",
+        "app.js",
+        "style.css",
+        "sw.js",
+        "app.webmanifest",
+        "icon.svg",
+        "icon192.png",
+        "icon512.png",
+    ):
+        abort(404)
+    return send_from_directory(ROOT, name)
+
+
+@app.get("/api/state")
+def state():
+    with db() as c:
+        events = c.execute(
+            "select stamp,message,status from alerts order by rowid desc limit 80"
+        ).fetchall()
+    return dict(
+        date=day(),
+        at=now().isoformat(),
+        events=events,
+        public=get("public"),
+        subscribed=bool(get("subscription")),
+        **{
+            k: get(k)
+            for k in ["rules", "watch", "worker", "sync", "auction", "0935", "0940"]
+        }
+    )
+
+
+def valid_rule(data):
+    if not isinstance(data, dict) or not re.fullmatch(
+        r"(?:60[0-9]{4}\.SH|00[0-9]{4}\.SZ)", str(data.get("code"))
+    ):
+        return False
+    vals = [data.get(k) for k in ("buy", "stop", "take")]
+    if not any(vals) or not all(
+        v is None or type(v) in (int, float) and 0 < v < 100000 for v in vals
+    ):
+        return False
+    return not (vals[1] and vals[2] and vals[1] >= vals[2])
+
+
+@app.post("/api/rules")
+def rules():
+    items = request.json
+    if (
+        not isinstance(items, list)
+        or len(items) > 40
+        or not all(map(valid_rule, items))
+        or len({i["code"] for i in items}) != len(items)
+    ):
+        abort(400)
+    put(
+        "rules",
+        [{key: i.get(key) for key in ["code", "buy", "stop", "take"]} for i in items],
+    )
+    return {"ok": True}
+
+
+@app.post("/api/push")
+def subscribe():
+    data = request.json
+    if data == {}:
+        put("subscription", None)
+        return {"ok": True}
+    if not isinstance(data, dict) or not isinstance(data.get("endpoint"), str):
+        abort(400)
+    u = urlsplit(data["endpoint"])
+    if u.scheme != "https" or u.netloc not in {
+        "fcm.googleapis.com",
+        "updates.push.services.mozilla.com",
+        "web.push.apple.com",
+        "wns2-par02p.pushwns.com",
+    }:
+        abort(400)
+    keys = data.get("keys")
+    if not isinstance(keys, dict) or not all(
+        re.fullmatch("[A-Za-z0-9_-]{16,140}={0,2}", str(keys.get(k)))
+        for k in ("auth", "p256dh")
+    ):
+        abort(400)
+    put("subscription", dict(endpoint=data["endpoint"], keys=keys))
+    alert(secrets.token_hex(12), "猎龙台 · 测试通知，请确认手机是否收到")
+    return {"ok": True}
+
+
+if __name__ == "__main__":
+    if len(os.getenv("DRAGON_KEY", "")) < 32:
+        raise SystemExit("Missing DRAGON_KEY")
+    from waitress import serve
+
+    serve(
+        app,
+        host=os.getenv("BIND", "127.0.0.1"),
+        port=int(os.getenv("PORT", "8787")),
+        threads=4,
+    )

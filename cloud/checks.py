@@ -1,0 +1,183 @@
+"""Run separately from the PC suite so data root overrides cannot leak."""
+
+import os, tempfile, unittest, time
+from pathlib import Path
+from unittest.mock import patch, Mock
+from datetime import datetime
+
+sandbox = tempfile.TemporaryDirectory()
+os.environ["DRAGON_HOME"] = sandbox.name
+os.environ["DRAGON_KEY"] = "x" * 48
+from runner import *
+import api, push, update, state
+
+
+class Checks(unittest.TestCase):
+    def setUp(self):
+        with state.db() as c:
+            c.execute("delete from alerts")
+            c.execute("delete from kv")
+        self.client = api.app.test_client()
+        self.auth = {"Authorization": "Bearer " + "x" * 48}
+
+    def test_access(self):
+        self.assertEqual(self.client.get("/api/state").status_code, 401)
+        self.assertEqual(
+            self.client.get("/api/state", headers=self.auth).status_code, 200
+        )
+        self.assertEqual(self.client.get("/push.pem").status_code, 404)
+        self.assertEqual(
+            self.client.post(
+                "/api/push",
+                json={"endpoint": "https://localhost/foo"},
+                headers=self.auth,
+            ).status_code,
+            400,
+        )
+        for path in ["/", "/app.js", "/sw.js", "/app.webmanifest", "/icon512.png"]:
+            with self.client.get(path) as r:
+                self.assertEqual(r.status_code, 200)
+
+    def test_rule_validation(self):
+        data = {"code": "600000.SH", "stop": 9, "take": 10}
+        for x, code in [
+            ([data], 200),
+            ([data, data], 400),
+            ([dict(data, take=8)], 400),
+            ([dict(data, stop="9")], 400),
+            ([], 200),
+        ]:
+            self.assertEqual(
+                self.client.post("/api/rules", json=x, headers=self.auth).status_code,
+                code,
+            )
+
+    def test_cross(self):
+        dt = datetime(2026, 12, 25, 10, 0, 0, tzinfo=CN)
+        rules = [dict(code="600000.SH", buy=9, stop=7, take=11)]
+
+        def check(t, p):
+            return check_rules(
+                rules,
+                [dict(ts_code="600000.SH", quote_time="20261225" + t, price=p)],
+                dt,
+            )
+
+        self.assertFalse(check("095939", 6))
+        self.assertFalse(check("100001", 6))
+        for p in (8, 8, 7, 12, 12):
+            check("095959", p)
+        self.assertEqual(
+            len(self.client.get("/api/state", headers=self.auth).json["events"]), 3
+        )
+
+    def test_delivery(self):
+        alert("id", "test")
+        put("subscription", {"endpoint": "example"})
+        fail = Mock(side_effect=RuntimeError)
+        with patch.dict(os.environ, {"PUSH_CONTACT": "mailto:test@example.com"}):
+            push.deliver(fail)
+            with state.db() as c:
+                self.assertEqual(
+                    c.execute("select status,attempts from alerts").fetchone(),
+                    ("queued", 1),
+                )
+                c.execute("update alerts set retry=0")
+            push.deliver(Mock())
+            with state.db() as c:
+                self.assertEqual(
+                    c.execute("select status from alerts").fetchone()[0], "sent"
+                )
+
+    def test_expire(self):
+        alert("id", "test")
+        with state.db() as c:
+            c.execute("update alerts set stamp=0")
+        self.assertFalse(push.deliver(Mock()))
+
+    def test_signal_gate(self):
+        x = pd.DataFrame(
+            [
+                dict(
+                    ts_code=str(i),
+                    quality=i != 0,
+                    quote_ok=i != 1,
+                    warnings="",
+                    est_net=0.1,
+                    rank=i + 1,
+                )
+                for i in range(4)
+            ]
+        )
+        self.assertEqual(observe(x), ["2"])
+
+    def test_pages(self):
+        data = dict(
+            fields=["ts_code", "trade_date"], items=[["x", "20261225"]], has_more=True
+        )
+        c = Mock()
+        c.call_api.side_effect = [data, data]
+        with self.assertRaises(ValueError):
+            update.fetch(c, "stock_st")
+
+    def test_expired_token(self):
+        c = Mock()
+        c.call_api.side_effect = RuntimeError("40101 secret")
+        self.assertFalse(sync("20261228", client=c))
+        self.assertEqual(get("sync")["status"], "令牌过期")
+        self.assertNotIn("secret", str(get("sync")))
+
+    def test_auction(self):
+        dt = "20261225"
+        self.assertEqual(len(rec.build_schedule(dt)), 58)
+        with patch("runner.load_mainboard_universe", return_value=["600000.SH"]), patch(
+            "runner.now", return_value=datetime(2026, 12, 25, 10, tzinfo=CN)
+        ):
+            self.assertFalse(auction(dt)["complete"])
+
+    def test_all_rounds(self):
+        dt = "20261225"
+
+        def record(universe, day, label, args, executor):
+            folder = rec.SNAP_DIR / day
+            folder.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.strptime(day + label, "%Y%m%d%H%M%S")
+            pd.DataFrame(
+                [
+                    dict(
+                        ts_code="600000.SH",
+                        name="demo",
+                        source="tencent",
+                        bid1=10.0,
+                        bid1_vol=4,
+                        bid2_vol=1,
+                        ask1_vol=4,
+                        ask2_vol=0,
+                        open=10.0,
+                        prev_close=9.0,
+                        quote_time=day + label,
+                        fetched_at=stamp.isoformat(),
+                    )
+                ]
+            ).to_parquet(folder / (label + ".parquet"))
+            return dict(missing=0, stale_date=0)
+
+        with patch("runner.load_mainboard_universe", return_value=["600000.SH"]), patch(
+            "runner.now", return_value=datetime(2026, 12, 25, 9, 14, tzinfo=CN)
+        ), patch("runner.time.sleep"), patch.object(rec, "run_round", record):
+            report = auction(dt)
+            self.assertTrue(report["complete"])
+            self.assertEqual(len(report["rounds"]), 58)
+            self.assertEqual(report["leaders"][0]["matched"], 400)
+            with forward.connect(2) as c:
+                x, source = forward.morning(c, dt)
+                self.assertEqual(source, "retail_proxy")
+                self.assertEqual(x.opening.iloc[0], 10)
+
+    def test_missing_calendar(self):
+        with self.assertRaises(ValueError):
+            previous(pd.DataFrame(columns=["exchange", "cal_date"]), "20261225")
+
+
+if __name__ == "__main__":
+    unittest.main()

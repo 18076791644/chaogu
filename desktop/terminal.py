@@ -61,6 +61,34 @@ def tape(dt):
 
 def call(req):
     cmd = req.get("cmd")
+    if cmd == "pulse_forward" and os.getenv("DRAGON_URL"):
+        import requests
+
+        url = os.environ["DRAGON_URL"].rstrip("/")
+        if not url.startswith("https://"):
+            raise ValueError("云端地址需要 HTTPS")
+        response = requests.get(
+            url + "/api/state",
+            headers={"Authorization": "Bearer " + os.environ["DRAGON_KEY"]},
+            timeout=8,
+            allow_redirects=False,
+        )
+        if response.status_code != 200:
+            raise ValueError("云端快照读取失败，请检查地址和密钥")
+        data = response.json()
+        return [
+            dict(
+                stamp=k + "00",
+                rows=data[k]["rows"],
+                state=[data[k]["mood"]],
+                cloud=True,
+                complete=data[k]["complete"],
+            )
+            for k in ("0935", "0940")
+            if data.get(k) and data[k]["date"] == date_key(req["dt"])
+        ]
+    if cmd == "health":
+        return {**backend.dispatch(**req), "cloud": bool(os.getenv("DRAGON_URL"))}
     if cmd == "candles":
         code = req["code"]
         start, end = date_key(req["dt"]), date_key(req["end"])

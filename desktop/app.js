@@ -437,7 +437,7 @@ async function live(token) {
     );
   body.insertAdjacentHTML(
     "afterbegin",
-    `<div class="card" style="margin-bottom:16px">${bar(date(day) + " · 上海时间", `<span id="clock"></span>${a.length ? '<select id="snap">' + a.map((x) => option(x.stamp, x.stamp.slice(0, 6), cur.stamp)).join("") + "</select>" : ""}${btn("prepare", "盘前准备") + btn("auto", auto ? "停止自动采集" : "自动采集", auto ? "gold" : "") + btn("capture", "立即采集", "accent")}`)}<div class="foot">${cur ? "快照来源 " + h(cur.state[0].auction_source) + " · " + num(cur.state[0].compute_ms, 0) + " ms · " : ""}自动采集仅在客户端打开时运行。竞价原始录盘需提前运行盘前程序。不会提交委托。</div></div>`,
+    `<div class="card" style="margin-bottom:16px">${bar(date(day) + " · 上海时间", `<span id="clock"></span>${a.length ? '<select id="snap">' + a.map((x) => option(x.stamp, x.stamp.slice(0, 6), cur.stamp)).join("") + "</select>" : ""}${health.cloud ? "云端同步" : btn("prepare", "盘前准备") + btn("auto", auto ? "停止自动采集" : "自动采集", auto ? "gold" : "") + btn("capture", "立即采集", "accent")}`)}<div class="foot">${cur ? "快照来源 " + h(cur.state[0].auction_source) + " · " + num(cur.state[0].compute_ms, 0) + " ms · " : ""}${health.cloud ? (cur && !cur.complete ? "云端竞价不完整，暂停买入观察提醒。" : "读取手机同源快照，点击刷新更新。") : "自动采集仅在客户端打开时运行。竞价原始录盘需提前运行盘前程序。不会提交委托。"}</div></div>`,
   );
 }
 async function watch(token) {

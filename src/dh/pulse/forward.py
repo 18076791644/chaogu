@@ -69,8 +69,12 @@ def morning(c, dt):
         return result, "archive"
     files = list((auction_recorder.SNAP_DIR / dt).glob("*.parquet"))
     if files:
+        columns = [
+            "ts_code", "quote_time", "fetched_at", "source", "open", "bid1",
+            "bid1_vol", "bid2_vol", "ask1_vol", "ask2_vol",
+        ]
         df = proxy(
-            pd.concat([pd.read_parquet(p) for p in files], ignore_index=True), dt
+            pd.concat([pd.read_parquet(p, columns=columns) for p in sorted(files)], ignore_index=True), dt
         )
         if len(df):
             return auction.extract(c, df), "retail_proxy"
