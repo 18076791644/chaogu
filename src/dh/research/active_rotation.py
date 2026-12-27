@@ -118,6 +118,7 @@ def simulate(
     omit=(),
     save=None,
     output_dir=OUT,
+    cache_horizon=45,
 ):
     days, m, p, risk, forecasts = env
     picks = {d: list(cs) for d, cs in base.items()}
@@ -161,10 +162,13 @@ def simulate(
         capital,
         overlay=replace(o, extra=frozenset(extra)),
         exit_clock=exit_clock,
-        cache_horizon=45,
+        cache_horizon=cache_horizon,
     )
     v = pd.DataFrame(nav)
     t = pd.DataFrame(orders)
+    for field in ("side", "status", "entry", "code", "fee", "pnl"):
+        if field not in t:
+            t[field] = np.nan
     t["source"] = [
         (
             "fund"
