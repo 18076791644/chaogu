@@ -117,6 +117,7 @@ def simulate(
     capital=50000,
     omit=(),
     save=None,
+    output_dir=OUT,
 ):
     days, m, p, risk, forecasts = env
     picks = {d: list(cs) for d, cs in base.items()}
@@ -173,8 +174,8 @@ def simulate(
         for r in t.itertuples()
     ]
     if save:
-        v.to_csv(OUT / (save + "_nav.csv"), index=False)
-        t.to_csv(OUT / (save + "_orders.csv"), index=False)
+        v.to_csv(output_dir / (save + "_nav.csv"), index=False)
+        t.to_csv(output_dir / (save + "_orders.csv"), index=False)
     sales = t[t.side == "sell"]
     unrealized = v.equity.iloc[-1] - capital - sales.pnl.sum()
     stock = sales[sales.source != "fund"]
