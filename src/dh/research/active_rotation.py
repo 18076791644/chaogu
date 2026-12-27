@@ -126,6 +126,8 @@ def simulate(
     cache_horizon=45,
     entry_times=None,
     exit_override=None,
+    independent=frozenset(),
+    ledger=None,
 ):
     days, m, p, risk, forecasts = env
     picks = {d: list(cs) for d, cs in base.items()}
@@ -173,6 +175,7 @@ def simulate(
         capital,
         overlay=replace(o, extra=frozenset(extra)),
         exit_clock=exit_clock,
+        independent=independent,
         cache_horizon=cache_horizon,
         entry_times=entry_times,
     )
@@ -189,6 +192,8 @@ def simulate(
         )
         for r in t.itertuples()
     ]
+    if ledger is not None:
+        ledger(v,t)
     if save:
         v.to_csv(output_dir / (save + "_nav.csv"), index=False)
         t.to_csv(output_dir / (save + "_orders.csv"), index=False)

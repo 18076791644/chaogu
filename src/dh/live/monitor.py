@@ -27,7 +27,7 @@ def date_key(value):
     return value
 
 
-def fresh(rows, now):
+def fresh(rows, now, minute=35):
     q = pd.DataFrame(rows)
     if q.empty:
         raise ValueError("No quotes")
@@ -35,7 +35,7 @@ def fresh(rows, now):
     ts = pd.to_datetime(q.quote_time, format="%Y%m%d%H%M%S", errors="coerce")
     valid = (now - ts).dt.total_seconds().between(0, 20) & ts.dt.strftime(
         "%Y%m%d%H%M"
-    ).eq(now.strftime("%Y%m%d") + "0935")
+    ).eq(now.strftime("%Y%m%d") + f"09{minute:02d}")
     q = q[valid].copy()
     q = q.drop_duplicates("ts_code", keep=False)
     q = q.rename(

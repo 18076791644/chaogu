@@ -81,6 +81,7 @@ def replay(
     cache_horizon=15,
     entry_times=None,
     exit_clock=None,
+    independent=frozenset(),
 ):
     cash = peak = capital
     nav, ledger, book = [], [], {}
@@ -216,7 +217,7 @@ def replay(
             observed = entry_times.get(k, 35) if entry_times else 35
             log = dict(day=d, code=code, side="buy", entry=d, first=observed + 1)
             ledger.append(log)
-            if not fund and filter_on and risk.get(d, True):
+            if not fund and filter_on and risk.get(d, True) and k not in independent:
                 log.update(status="risk")
                 continue
             if code in held or code in book or slots <= 0:

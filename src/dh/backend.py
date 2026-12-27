@@ -14,8 +14,10 @@ from dh.live import monitor, forward
 from dh.research import integrated as it, monster_ranker as mr, leader_v16, multisource
 from dh.live.daily_signal import veto_reasons
 
+from dh.pulse import service as pulse
+
 VERSION = 1
-MODES = (
+MODES = pulse.MODES + (
     "quotes",
     "health",
     "catalog",
@@ -288,6 +290,8 @@ def live_quotes(codes):
 
 
 def dispatch(cmd, dt=None, strategy="filtered", condition="normal", codes=None):
+    if cmd in pulse.MODES:
+        return pulse.dispatch(cmd,dt,strategy,condition)
     if cmd == "quotes":
         if dt is not None:
             raise ValueError("Only current quotes supported")

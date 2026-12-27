@@ -8,6 +8,10 @@ import pandas as pd
 def assess(dt):
     date_key(dt)
     paths = sorted((DERIVED_DIR / "forward" / dt).glob("*_watch.parquet"))
+    return mark_paths(dt, paths)
+
+
+def mark_paths(dt, paths):
     if not paths:
         return dict(date=dt, state="not_recorded", rows=[])
     x = pd.read_parquet(paths[0])
@@ -34,21 +38,20 @@ def assess(dt):
     marks = bars.assign(value=bars.close * bars.adj_factor).pivot(
         index="ts_code", columns="trade_date", values="value"
     )
-    result = x[
-        [
-            "ts_code",
-            "name",
-            "px",
-            "composite",
-            "warnings",
-            "risk_notes",
-            "market_ok",
-            "quote_ok",
-            "risk_known",
-            "auction_ok",
-            "complete",
-        ]
-    ].copy()
+    fields = [
+        "ts_code",
+        "name",
+        "px",
+        "composite",
+        "warnings",
+        "risk_notes",
+        "market_ok",
+        "quote_ok",
+        "risk_known",
+        "auction_ok",
+        "complete",
+    ]
+    result = x[[k for k in fields + ["score", "quality", "tracks"] if k in x]].copy()
     factor = bars[bars.trade_date.eq(dt)].set_index("ts_code").adj_factor
     result["rank"] = range(1, len(result) + 1)
     for i in (1, 3, 5):
