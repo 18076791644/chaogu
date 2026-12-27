@@ -52,10 +52,13 @@ def generate_daily_plan(
     LIVE_OUT.mkdir(parents=True, exist_ok=True)
     reg = v16.load_regime_with_macd()
     if dt is None:
-        dt = str(reg.index.max())
+        from datetime import datetime, timedelta, timezone
+        dt = datetime.now(timezone(timedelta(hours=8))).strftime("%Y%m%d")
     if dt not in reg.index:
         raise ValueError(f"Date {dt} not found in regime_29m.parquet (latest: {reg.index.max()})")
 
+    if not 0 < capital < float("inf") or not -1 <= drawdown <= 0 or top_n < 1:
+        raise ValueError("Invalid capital, drawdown or top_n")
     r_day = reg.loc[dt]
 
     # Load V9 candidates + L2 auction + V14 minefield & chip support
@@ -63,6 +66,8 @@ def generate_daily_plan(
     cand["dt"] = cand["dt"].astype(str)
     day_cand = cand[cand["dt"] == dt].copy()
 
+    if dt > str(cand["dt"].max()) or dt < str(cand["dt"].min()):
+        raise ValueError("候选缓存未覆盖指定日期")
     auc = pd.read_parquet(v13.AUCTION_FEAT)
     day_auc = auc[auc["dt"] == dt][
         ["ts_code", "auc_lift", "auc_cancel_drop", "auc_imb_925", "auc_vol_growth"]
@@ -87,12 +92,12 @@ def generate_daily_plan(
     # Determine market risk advice
     reg_score = int(r_day["reg_score"])
     bull_macd = bool(r_day["bull_macd"])
-    if reg_score >= 5:
+    if bull_macd and reg_score >= 5:
         regime_tag = "强势共振 (5/5) — 正常满额进攻 (早盘30% / 突破20%)"
     elif bull_macd and reg_score >= 3:
         regime_tag = f"多头可控 ({reg_score}/5) — 正常执行 V17 排雷主引擎 (早盘30% / 突破20%)"
     elif bull_macd:
-        regime_tag = f"多头分歧 ({reg_score}/5) — 轻仓试探，严控单笔风险"
+        regime_tag = f"多头分歧 ({reg_score}/5) — 当前只观察"
     else:
         regime_tag = f"非多头/震荡防守 ({reg_score}/5) — 早盘趋势腿默认空仓，仅观察"
 
@@ -100,6 +105,8 @@ def generate_daily_plan(
 
     lines = [
         f"# 猎龙台 V17 每日实盘执行单 · {dt}",
+        "",
+        "> 历史研究模板，仅用于复盘。仓位为模拟值，当前行情请使用 capture。",
         "",
         "## 一、大盘与快节奏情绪仪表盘（严格 t-1 数据）",
         "",
@@ -124,7 +131,7 @@ def generate_daily_plan(
         for idx, r in enumerate(show.itertuples(), 1):
             nm = names.get(r.ts_code, "")
             status = "✅ 通过" if r.is_clean else "⛔ " + "/".join(r.veto_list)
-            qty, _ = compute_position_size(capital, 0.30 if (bull_macd and r.is_clean and idx == 1) else 0.0, r.px, drawdown)
+            qty, _ = compute_position_size(capital, 0.30 if (bull_macd and reg_score >= 3 and r.is_clean and idx == 1) else 0.0, r.px, drawdown)
             cap = round(r.px * 1.01, 2)
             sl = round(r.px * 0.97, 2)
             tp = round(r.px * 1.15, 2)
@@ -195,7 +202,7 @@ def generate_daily_plan(
 
 def main():
     parser = argparse.ArgumentParser(description="Generate V17 daily trading action plan.")
-    parser.add_argument("--date", type=str, default=None, help="Trading date YYYYMMDD (default: latest)")
+    parser.add_argument("--date", type=str, default=None, help="Trading date YYYYMMDD (default: today in Shanghai)")
     parser.add_argument("--capital", type=float, default=50000.0, help="Account capital in RMB")
     parser.add_argument("--drawdown", type=float, default=0.0, help="Current account drawdown (e.g. -0.05)")
     parser.add_argument("--top", type=int, default=10, help="Number of candidates to display")

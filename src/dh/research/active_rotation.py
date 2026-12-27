@@ -34,6 +34,11 @@ def features():
             "pre_close",
         ],
     )
+    return from_snapshot(x)
+
+
+def from_snapshot(x):
+    x=x.copy()
     # Same-day industry ranks stop at 09:35. Prior-day trend uses only completed bars.
     x["cashrank"] = x.cash5.groupby(x.dt).rank(pct=True)
     x["strong"] = x.gain.gt(0.02)
@@ -274,7 +279,7 @@ def regimes():
         x = (
             c.execute(
                 f"""select trade_date,close from {src('index_daily')} where ts_code='000001.SH'
-            and trade_date between '20240101' and '20261225' order by 1"""
+            and trade_date >= '20240101' order by 1"""
             )
             .fetch_df()
             .set_index("trade_date")

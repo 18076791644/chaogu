@@ -33,7 +33,8 @@ GROUPS = dict(
 def panel(c, x):
     keys = x[["prev", "ts_code"]].rename(columns={"prev": "trade_date"})
     c.register("wanted_v9", keys)
-    c.execute("create temp table f as select * from wanted_v9")
+    span = "(select min(trade_date) from wanted_v9) and (select max(trade_date) from wanted_v9)"
+    c.execute("create or replace temp table f as select * from wanted_v9")
     for n, fields in SOURCES.items():
         d = "ann_date" if n == "anns_d" else "trade_date"
         safe = ""
@@ -44,20 +45,20 @@ def panel(c, x):
         c.execute(
             f"""create or replace temp table f as select * from f left join
           (select {d} as trade_date,ts_code,{fields} from {src(n)}
-           where {d} between '20250601' and '20261225' {safe} group by 1,2) using(trade_date,ts_code)"""
+           where {d} between {span} {safe} group by 1,2) using(trade_date,ts_code)"""
         )
     for provider, field in [("dc", "net_amount_rate"), ("ths", "net_amount")]:
         c.execute(
             f"""create or replace temp table f as select * from f left join
         (select trade_date,con_code as ts_code,median({field}) sector_{provider}
         from {src(provider+'_member')} m join {src('moneyflow_ind_'+provider)} i using(trade_date,ts_code)
-        where trade_date>='20250601' group by 1,2) using(trade_date,ts_code)"""
+        where trade_date between {span} group by 1,2) using(trade_date,ts_code)"""
         )
     c.execute(
-        f"""create temp table themes9 as with g as
+        f"""create or replace temp table themes9 as with g as
         (select k.trade_date,k.ts_code,k.con_code,d.pct_chg from {src("kpl_concept_cons")} k
           join {src("daily")} d on d.ts_code=k.con_code and d.trade_date=k.trade_date
-          where k.trade_date>='20250601'),
+          where k.trade_date between {span}),
         t as (select trade_date,con_code,avg(pct_chg) over(partition by trade_date,ts_code) strength from g)
         select trade_date,con_code as ts_code,median(strength) theme from t group by 1,2"""
     )

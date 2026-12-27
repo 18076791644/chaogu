@@ -39,7 +39,7 @@ def load_regime_with_macd() -> pd.DataFrame:
         c.execute(
             f"""
             SELECT trade_date, close FROM {src('index_daily')}
-            WHERE ts_code='000001.SH' AND trade_date BETWEEN '20240101' AND '20261225'
+            WHERE ts_code='000001.SH' AND trade_date >= '20240101'
             ORDER BY trade_date
             """
         )
