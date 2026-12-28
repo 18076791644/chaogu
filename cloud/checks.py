@@ -20,6 +20,18 @@ class Checks(unittest.TestCase):
         self.client = api.app.test_client()
         self.auth = {"Authorization": "Bearer " + "x" * 48}
 
+    def test_pending_login_is_stable(self):
+        import pair
+
+        pending = {"BackendState": "NeedsLogin", "AuthURL": "https://example.invalid/pending"}
+        with patch.object(pair, "root") as folder, patch.object(
+            pair, "status", return_value=pending
+        ), patch.object(pair.subprocess, "run") as run:
+            folder.__truediv__.return_value.exists.return_value = True
+            for _ in range(2):
+                self.assertEqual(pair.link(), pending["AuthURL"])
+            run.assert_not_called()
+
     def test_private_pair(self):
         import hashlib
         import time

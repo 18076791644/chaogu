@@ -22,12 +22,8 @@ def link():
         subprocess.run(["sh", "cloud/private.sh"], check=True)
     s = status()
     if s["BackendState"] != "Running":
-        if (
-            not s.get("AuthURL")
-            or not (root / "login-start").exists()
-            or time.time() - (root / "login-start").stat().st_mtime > 480
-        ):
-            (root / "login-start").touch()
+        # Reuse the pending login. Polling must not replace the node key.
+        if s["BackendState"] == "NeedsLogin" and not s.get("AuthURL"):
             subprocess.run(
                 cmd
                 + [
