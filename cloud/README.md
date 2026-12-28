@@ -16,7 +16,7 @@ API 仅监听回环地址 8787。首次启动生成私密 .access，使用 SSH �
 
 将 Tailscale 官方 Linux 独立二进制 tailscale、tailscaled 放到服务器 ~/tiger/private，设为仅本人可执行。guard.sh 在用户态维护节点。个人电脑安装 qrcode、Pillow，准备已核对服务器指纹的 ~/.ssh/dragon-ecs-known 和专用 SSH 密钥 ~/.ssh/dragon-ecs-guangzhou。运行 python cloud/android_pair.py 服务器地址，批准 dragon-mobile。安卓开启同一私人网络，用系统相机扫描一次性二维码并在浏览器打开。仅在本人的私人网络使用，切勿转发。二维码有效期五分钟，可重新生成。登录保存在当前浏览器，退出后需重新配对。
 
-私有入口使用 Tailscale Serve 的 HTTP 代理，流量经加密隧道传输。网页只绑定回环地址，未开公网入口。该入口不提供依赖 HTTPS 的 Web Push。若手机无法连接，先检查两端节点在线状态和授权有效期。重新配对不会撤销已登录设备，丢失设备应移除节点并轮换 .access 后重启 API。
+私有入口使用 Tailscale Serve 的 TCP 80 端口转发，流量经加密隧道传输。网页只绑定回环地址，未开公网入口。该入口不提供依赖 HTTPS 的 Web Push。若手机无法连接，先检查两端节点在线状态和授权有效期。重新配对不会撤销已登录设备，丢失设备应移除节点并轮换 .access 后重启 API。
 
 ## 交易日调度
 

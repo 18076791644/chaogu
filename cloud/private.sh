@@ -14,6 +14,6 @@ if ! ./tailscale --socket="$sock" status --json >status.tmp 2>/dev/null; then
 fi
 if python3 -c 'import json;exit(json.load(open("status.tmp"))["BackendState"]!="Running")'; then
     if ! ./tailscale --socket="$sock" serve status --json | grep -q '127.0.0.1:8787'; then
-        ./tailscale --socket="$sock" serve --bg --http=80 http://127.0.0.1:8787 >serve.log 2>&1
+        ./tailscale --socket="$sock" serve --bg --tcp=80 tcp://127.0.0.1:8787 >serve.log 2>&1
     fi
 fi
