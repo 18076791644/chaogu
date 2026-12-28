@@ -137,13 +137,15 @@ def score(dest, prior, q, auc, minute):
     return rows, mood
 
 
-def capture(dest):
+def capture(dest, *, prior_file=None):
     now = datetime.now(monitor.CN)
     dt = now.strftime("%Y%m%d")
     if now.strftime("%H%M") not in ("0935", "0940"):
         raise ValueError("Outside observation windows")
     folder = ROOT / "forward" / dt
-    file = folder / "prior.parquet"
+    file = prior_file or folder / "prior.parquet"
+    if prior_file is not None and not file.is_file():
+        raise ValueError("Missing free prior")
     prior = pd.read_parquet(file) if file.exists() else prepare(dt)
     with connect(4) as c:
         auc, source = morning(c, dt)
@@ -154,6 +156,9 @@ def capture(dest):
     q = monitor.fresh(response["rows"], stamp, stamp.minute)
     start = perf_counter()
     rows, mood = score(dest, prior, q, auc, stamp.minute)
+    if prior_file is not None:
+        rows["warnings"] = "免费观察 · 风控未核全"
+        mood["free"] = True
     millis = 1000 * (perf_counter() - start)
     key = stamp.strftime("%H%M%S%f")
     mood["auction_source"] = source

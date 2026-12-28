@@ -2,6 +2,16 @@
 
 PC 负责训练，服务器独立运行行情录制、特征更新、短线推理、条件提醒、Web Push 与移动网页。沿用 dh.pulse.forward.capture 和 dh.pulse.service.view。无委托接口。仅适合个人私用，数据源需具备相应权限。
 
+## 免费观察模式
+
+普通用户在 ~/tiger 下放置代码、依赖和初始 data/cloud/tables，另将 PC 上用 cloud/train_free.py 从 pool35、pool40 训练的专用模型放入 data/cloud/lite-models。此模式使用 DRAGON_MODE=free，无需 DataAPI。执行 sh cloud/guard.sh，并将以下任务加入该用户的 crontab 保活。
+
+    * * * * * /bin/sh /home/dragon/tiger/cloud/guard.sh
+
+API 仅监听回环地址 8787。首次启动生成私密 .access，使用 SSH 本地转发访问。守护脚本仅启动行情和网页，手机外网访问与 Web Push 需要单独配置。不要把 .access、数据目录或模型提交到 Git。
+
+07:30 起核对盘前数据，15:10 起采集当日腾讯收盘行情。交易日历通过深交所接口延伸，种子证券名录暂不自动扩充。缺失交易日需要补齐后才能继续排名。竞价取免费盘口代理，无法等同交易所历史 L2。资金流、热度、题材及事件风控数据不全，观察榜与完整模型不等价，禁止模型买入提醒。以下 Docker 流程适用于有数据权限的完整版。
+
 ## 首次部署
 
 1. 已打包的私有发行压缩包包含 data/cloud 初始数据，直接解压到 Linux 主机的独立目录即可。若从 Git 构建，在有完整数据和已发布模型的 PC 项目根目录设置 PowerShell 的 $env:PYTHONPATH='src'，执行 python cloud/seed.py，将生成的 data/cloud 复制至服务器同一相对目录。不要上传整个 E 盘、训练集、PC 密钥或历史工作目录。首次导出要求目的目录中没有旧 tables 和该版本模型。

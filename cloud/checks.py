@@ -111,6 +111,24 @@ class Checks(unittest.TestCase):
         )
         self.assertEqual(observe(x), ["2"])
 
+    def test_free_gate(self):
+        mood = pd.DataFrame([dict(auction_source="retail_proxy", coverage=1.0)])
+        rows = pd.DataFrame([dict(ts_code="600000.SH", rank=1)])
+        with patch("runner.FREE", True), patch("runner.observe") as gate, patch.object(
+            service, "view", return_value={"rows": [{}]}
+        ):
+            publish("20261229", "0935", rows, mood, lite.MODELS, True)
+            gate.assert_not_called()
+            self.assertFalse(get("0935")["complete"])
+            self.assertEqual(get("0935")["ideas"], [])
+
+    def test_free_calendar(self):
+        days = pd.DataFrame([dict(cal_date="20261229", pretrade_date="20261228", is_open=1)])
+        with patch.object(lite, "sessions", return_value=days):
+            self.assertEqual(lite.previous("20261229"), ("20261228", True))
+            with self.assertRaises(ValueError):
+                lite.previous("20261230")
+
     def test_pages(self):
         data = dict(
             fields=["ts_code", "trade_date"], items=[["x", "20261225"]], has_more=True

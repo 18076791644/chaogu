@@ -100,7 +100,7 @@ function board() {
  <div class="hero">${line("短线情绪", "<small>候选 " + rows.length + " 只</small>")}
  <span class="big gold">${num(m.mood, 1)}</span> <small style="display:inline">/ 100</small><div class="bar"><i style="width:${Math.min(100, Math.max(0, m.mood))}%"></i></div>
  <div class="metrics">${metric("上涨占比", pct(m.breadth)) + metric("昨日板溢价", signed(m.premium)) + metric("竞价合格", pct(m.coverage))}</div></div>` +
-    (!snap.complete
+    (!snap.complete && !snap.mood.free
       ? '<div class="warning">竞价覆盖不足或采集缺轮，暂停买入观察提醒。</div>'
       : "") +
     card(
@@ -242,6 +242,7 @@ function render() {
     (Date.parse(state.at) - Date.parse(state.worker) > 90000 &&
       Date.parse(state.at) - (Date.parse(state.auction?.at) || 0) > 90000);
   let issues = [
+    state.sync?.free ? "免费观察版 · 减持、解禁等风险未核全，模型买入提醒停用" : "",
     stale ? "云端任务未就绪或心跳中断" : "",
     !state.sync?.ok
       ? "同步未就绪 · " +

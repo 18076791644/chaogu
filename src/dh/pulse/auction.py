@@ -18,7 +18,7 @@ def extract(c, files):
     return c.execute(
         """with b as (
        select ts_code,cast(date as varchar) dt,time t,bid_px1/10000.0 px,
-       least(bid_vol1,ask_vol1) matched,
+       least(bid_vol1,ask_vol1) matched_vol,
        (bid_vol2-ask_vol2)/nullif(bid_vol2+ask_vol2+2*least(bid_vol1,ask_vol1),0) pressure,
        price/10000.0 final_px
        from ticks where time between 91500000 and 92506000
@@ -28,10 +28,10 @@ def extract(c, files):
        arg_max(px,t) filter(t<92000000 and px>0) p19,
        arg_max(px,t) filter(t<92400000 and px>0) p23,
        arg_max(px,t) filter(t<92500000 and px>0) p24,
-       arg_max(matched,t) filter(t<92400000) v23,
-       arg_max(matched,t) filter(t<92500000) v24,
-       max(matched) filter(t<92000000) peak19,
-       arg_min(matched,t) filter(t>=92000000 and t<92100000) v20,
+       arg_max(matched_vol,t) filter(t<92400000) v23,
+       arg_max(matched_vol,t) filter(t<92500000) v24,
+       max(matched_vol) filter(t<92000000) peak19,
+       arg_min(matched_vol,t) filter(t>=92000000 and t<92100000) v20,
        avg(pressure) filter(t>=92400000 and t<92500000) imbalance,
        count(*) filter(t>=92400000 and t<92500000 and px>0) tail_bins,
        count(*) filter(t<92500000 and px>0) bins,
@@ -65,7 +65,7 @@ def build():
             (Path(tmp) / path.name).replace(path)
         c.read_parquet(str(dest / "*.parquet")).create_view("auctions")
         out = c.execute(
-            f"""select dt,right(a.ts_code,2) exchange,count(*) stocks,count(opening) matched,
+            f"""select dt,right(a.ts_code,2) exchange,count(*) stocks,count(opening) as "matched",
         count(*) filter(where bins>=12 and tail_bins>=2) density_ok,
         count(o.open) comparable,count(*) filter(where abs(opening-o.open)>.005) mismatch
         from auctions a left join {src("stk_auction_o")} o on a.dt=o.trade_date and a.ts_code=o.ts_code and a.opening>0 and o.open>0

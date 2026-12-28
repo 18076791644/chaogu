@@ -1,6 +1,6 @@
 """Serial market worker. Run one instance, isolated from HTTP and push."""
 
-import time, json, logging, threading
+import os, time, json, logging, threading
 from datetime import datetime
 from types import SimpleNamespace
 from concurrent.futures import ThreadPoolExecutor
@@ -12,6 +12,23 @@ from dh.pulse import forward, service
 from dh.live import auction_recorder as rec, quotes
 from dh.live.universe import load_mainboard_universe
 from update import sync, read, previous, shift
+import free_mode as lite
+
+FREE = os.getenv("DRAGON_MODE") == "free"
+
+
+def session(dt):
+    return lite.previous(dt) if FREE else previous(read("trade_cal"), dt)
+
+
+def refresh(dt, closing):
+    if FREE:
+        return lite.sync(dt, closing)
+    return sync(
+        dt,
+        closing,
+        deadline=None if closing else now().replace(hour=9, minute=12, second=0),
+    )
 
 
 def records(df):
@@ -27,7 +44,9 @@ def observe(rows):
 
 def publish(dt, slot, rows, mood, release, complete):
     source = mood.iloc[0].auction_source
-    allowed = complete and source != "missing" and mood.iloc[0].coverage >= 0.9
+    allowed = (
+        not FREE and complete and source != "missing" and mood.iloc[0].coverage >= 0.9
+    )
     ideas = observe(rows) if allowed else []
     view = service.view(rows, mood)
     enriched = [
@@ -45,7 +64,9 @@ def publish(dt, slot, rows, mood, release, complete):
         complete=bool(allowed),
     )
     put(slot, result)
-    if not allowed:
+    if FREE:
+        alert(dt + slot + "lite", slot + " 免费观察榜已更新，风控不完整，买入提醒停用")
+    elif not allowed:
         alert(dt + slot + "gap", slot + " 竞价不完整或覆盖不足，已暂停买入观察提醒")
     for code in ideas:
         r = rows.loc[rows.ts_code.eq(code)].iloc[0]
@@ -62,7 +83,7 @@ def auction(dt):
     if report.get("date") != dt:
         report = dict(date=dt, total=len(schedule), rounds={}, leaders=[])
     put("auction", report)
-    universe = load_mainboard_universe()
+    universe = lite.universe(dt) if FREE else load_mainboard_universe()
     args = SimpleNamespace(batch=100, workers=16)
     with ThreadPoolExecutor(max_workers=args.workers) as ex:
         for target in schedule:
@@ -113,7 +134,10 @@ def auction(dt):
     if not report["complete"]:
         alert(dt + "partial", "竞价轮次缺失或数据不新鲜，买入观察暂停")
     else:
-        alert(dt + "auction", "集合竞价 58 轮采集完成，查看匹配量与未匹配差。个股质量将在早盘快照中核验。")
+        alert(
+            dt + "auction",
+            "集合竞价 58 轮采集完成，查看匹配量与未匹配差。个股质量将在早盘快照中核验。",
+        )
     return report
 
 
@@ -178,7 +202,7 @@ def watch_loop():
             stamp = now()
             clock = stamp.strftime("%H%M%S")
             if "093000" <= clock <= "113000" or "130000" <= clock <= "150000":
-                if previous(read("trade_cal"), stamp.strftime("%Y%m%d"))[1]:
+                if session(stamp.strftime("%Y%m%d"))[1]:
                     scan()
         except Exception as exc:
             alert(
@@ -198,21 +222,15 @@ def run():
             clock = now().strftime("%H%M%S")
             put("worker", now().isoformat())
             # Retry after a reboot or failed update. No sync during the auction.
-            closing = clock >= "180000"
-            phase = dt + ("close" if closing else "open")
+            closing = clock >= ("151000" if FREE else "180000")
+            phase = ("lite-" if FREE else "") + dt + ("close" if closing else "open")
             if (
                 ("073000" <= clock < "091200" or closing)
                 and get("done") != phase
                 and time.time() > get("retry", 0)
             ):
                 put("retry", time.time() + 900)
-                if sync(
-                    dt,
-                    closing,
-                    deadline=(
-                        None if closing else now().replace(hour=9, minute=12, second=0)
-                    ),
-                ):
+                if refresh(dt, closing):
                     put("done", phase)
                     prune(dt)
                 else:
@@ -227,13 +245,14 @@ def run():
             if not "090000" <= clock <= "150000":
                 time.sleep(10)
                 continue
-            prev, opened = previous(read("trade_cal"), dt)
+            prev, opened = session(dt)
             if not opened:
                 time.sleep(30)
                 continue
             status = get("sync", {})
             ready = (
                 status.get("ok")
+                and bool(status.get("free")) == FREE
                 and status.get("through") == prev
                 and time.time() > get("prepare_retry", 0)
             )
@@ -244,7 +263,7 @@ def run():
                 and not "091445" <= clock <= "092506"
             ):
                 try:
-                    forward.prepare(dt)
+                    lite.prepare(dt) if FREE else forward.prepare(dt)
                     put("prepared", dt)
                 except Exception:
                     put("prepare_retry", time.time() + 60)
@@ -268,8 +287,11 @@ def run():
                 and clock[4:] >= "03"
                 and get(slot, {}).get("date") != dt
             ):
-                release = service.current()
-                rows, mood = forward.capture(release)
+                release = lite.MODELS if FREE else service.current()
+                rows, mood = forward.capture(
+                    release,
+                    prior_file=lite.DIR / "prior" / (dt + ".parquet") if FREE else None,
+                )
                 if rows.empty and mood.empty:
                     raise ValueError("Missing mood")
                 publish(
