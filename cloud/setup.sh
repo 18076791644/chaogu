@@ -2,9 +2,9 @@
 set -eu
 cd "$(dirname "$0")"
 umask 077
-test -s ../data/cloud/derived/pulse/current || { echo "Missing data/cloud seed"; exit 1; }
+test -s ../data/cloud/lite-models/cutoff_35 || { echo "Missing data/cloud seed"; exit 1; }
 if [ ! -f .env ]; then
-  printf 'SITE=\nPUSH_CONTACT=mailto:\nDATAAPI_TOKEN=\nDRAGON_KEY=%s\n' "$(openssl rand -hex 32)" > .env
+  printf 'SITE=\nPUSH_CONTACT=mailto:\nDRAGON_KEY=%s\n' "$(openssl rand -hex 32)" > .env
   echo "Fill cloud/.env and rerun. Keep the generated key private."
   exit 0
 fi

@@ -22,3 +22,4 @@ for job in runner api; do
         exec python3 -u "cloud/$job.py" >>"logs/$job.log" 2>&1
     ) 9>"logs/$job.lock" </dev/null >/dev/null 2>&1 &
 done
+if [ -x private/tailscaled ]; then sh cloud/private.sh; fi

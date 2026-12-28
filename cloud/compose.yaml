@@ -17,7 +17,7 @@ services:
   market:
     <<: *common
     environment:
-      DATAAPI_TOKEN: ${DATAAPI_TOKEN:?set provider token}
+      DRAGON_MODE: free
   push:
     <<: *common
     command: python cloud/push.py

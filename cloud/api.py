@@ -2,7 +2,7 @@
 
 from state import db, put, get, alert, day, now
 from flask import Flask, request, abort, send_from_directory
-import secrets, os, re
+import secrets, os, re, time, hashlib
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -34,7 +34,37 @@ def headers(resp):
             "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'",
         }
     )
+    if (
+        request.path == "/api/state"
+        and resp.status_code == 200
+        and request.accept_encodings["gzip"] > 0
+        and resp.calculate_content_length() > 4096
+    ):
+        import gzip
+
+        resp.set_data(gzip.compress(resp.get_data(), compresslevel=2))
+        resp.headers["Content-Encoding"] = "gzip"
+        resp.vary.add("Accept-Encoding")
     return resp
+
+
+@app.post("/pair")
+def pair():
+    if not request.is_json:
+        abort(415)
+    body = request.get_json()
+    code = body.get("code") if isinstance(body, dict) else None
+    if not isinstance(code, str) or len(code) < 32:
+        abort(401)
+    digest = hashlib.sha256(code.encode()).hexdigest()
+    with db() as c:
+        deleted = c.execute(
+            "delete from kv where k=? and cast(v as integer)>?",
+            ("pair-" + digest, int(time.time())),
+        )
+        if deleted.rowcount != 1:
+            abort(401)
+    return {"key": os.environ["DRAGON_KEY"]}
 
 
 @app.get("/")
@@ -68,7 +98,17 @@ def state():
         subscribed=bool(get("subscription")),
         **{
             k: get(k)
-            for k in ["rules", "watch", "worker", "sync", "auction", "0935", "0940"]
+            for k in [
+                "rules",
+                "watch",
+                "worker",
+                "sync",
+                "auction",
+                "0925",
+                "live",
+                "0935",
+                "0940",
+            ]
         }
     )
 

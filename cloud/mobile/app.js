@@ -68,29 +68,137 @@ function logout() {
   main.innerHTML = `<article class="login"><img src="/icon.svg" alt=""><h1>连接你的猎龙台</h1><p>输入私人云端访问密钥。密钥保存在此设备，请使用个人手机。</p><form id="login"><input aria-label="访问密钥" type="password" required autocomplete="current-password" placeholder="访问密钥"><button class="primary">进入工作台</button></form></article>`;
 }
 function selected() {
-  return state[slot] || state["0940"] || state["0935"];
+  if (slot) return state[slot];
+  return ["0925", "live", "0940", "0935"]
+    .map((k) => state[k])
+    .find((s) => s?.date === state.date);
 }
+function ranked(s) {
+  const open = s.slot === "0925",
+    lag = (Date.parse(state.at) - Date.parse(s.at)) / 1000;
+  const stale = !open && !s.replay && lag > 90;
+  const mode =
+    s.date !== state.date
+      ? "历史快照 · 非今日信号"
+      : s.replay
+        ? "盘后回放 · 非当时发布"
+        : stale
+          ? "更新暂停 · 上次快照"
+          : open
+            ? "竞价定榜"
+            : "滚动更新";
+  return (
+    '<div class="hero">' +
+    line(open ? "竞价优先榜" : "盘中强度榜", "<small>" + mode + "</small>") +
+    "<p>" +
+    h(s.date) +
+    " · " +
+    h(s.at.slice(11, 19)) +
+    "　有效 " +
+    s.count +
+    " / " +
+    s.total +
+    "</p>" +
+    '<div class="bar"><i style="width:' +
+    Math.round((100 * s.count) / s.total) +
+    '%"></i></div>' +
+    "<p>" +
+    (open
+      ? "看竞价放量、尾段抬价与买卖差，结合昨日连板。"
+      : "看相对成交额、开盘后涨幅和高位承接。交易时段约 30 秒更新。") +
+    " 分数为相对强度，非胜率。</p></div>" +
+    (s.count < 0.9 * s.total
+      ? '<div class="warning">竞价有效样本不足九成，仅展示通过质量检查的股票。</div>'
+      : "") +
+    card(
+      line("观察名单", "<small>仅上涨股 · 最多 30 只</small>") +
+        (s.rows
+          .map(
+            (r) =>
+              '<button class="row" data-a="factor:' +
+              r.rank +
+              '"><em>' +
+              r.rank +
+              "</em><div><b>" +
+              h(r.name) +
+              "</b><small>" +
+              h(r.ts_code.slice(0, 6)) +
+              " · " +
+              (r.locked
+                ? "涨停难成交"
+                : r.streak
+                  ? "昨 " + r.streak + " 板"
+                  : "昨未封板") +
+              "</small></div><div><b>" +
+              signed(r.gain) +
+              "</b><small>" +
+              num(r.px) +
+              '</small></div><div><b class="gold">' +
+              num(r.score, 1) +
+              "</b><small>强度分</small></div></button>",
+          )
+          .join("") || "<p>暂无上涨候选</p>"),
+    )
+  );
+}
+function factor(s, r) {
+  const open = s.slot === "0925";
+  popup(
+    r.name + " · " + r.ts_code,
+    "<p>" +
+      h(s.date) +
+      " · " +
+      (s.replay ? "盘后回放" : h(r.quote_time)) +
+      "　强度 " +
+      num(r.score, 1) +
+      "</p>" +
+      '<div class="metrics">' +
+      metric(open ? "开盘涨幅" : "涨幅", signed(r.gain)) +
+      metric(open ? "尾段抬价" : "开盘后", signed(open ? r.rush : r.drive)) +
+      metric(
+        open ? "盘口买卖差" : "距日内高点",
+        signed(open ? r.imbalance : r.hold),
+      ) +
+      "</div>" +
+      "<h3>怎么看这个排名</h3><p>" +
+      (open
+        ? "末段匹配额约为过去 20 日平均日成交额的 " +
+          pct(r.activity) +
+          "。抬价比较开盘价与 09:24 前最后有效报价，盘口差为正表示买方相对更强。早段撤量、尾段回落都值得警惕。"
+        : "当前成交额占过去 20 日平均日成交额的 " +
+          pct(r.activity) +
+          "。开盘后持续走高、离日内高点较近的股票排名更高。注意冲高回落。") +
+      "</p><p>昨日连板 " +
+      r.streak +
+      "。" +
+      (r.locked ? "已涨停，可能无法成交。" : "") +
+      "事件风险未核全，排名不代表买入指令。</p>" +
+      btn("edit:" + r.ts_code, "加入盯盘", "primary"),
+  );
+}
+
 function board() {
   let snap = selected(),
     m = snap?.mood;
-  const top = line(
-    "今日机会",
-    '<div class="tabs">' +
-      ["0935", "0940"]
-        .map((k) =>
-          btn(
-            "slot:" + k,
-            "09:" + k.slice(2),
-            (snap?.slot || slot) === k ? "on" : "",
-          ),
-        )
-        .join("") +
-      "</div>",
-  );
+  const top =
+    '<div class="tabs slots">' +
+    ["0925", "live", "0935", "0940"]
+      .map((k) =>
+        btn(
+          "slot:" + k,
+          k === "live" ? "全天" : "09:" + k.slice(2),
+          (snap?.slot || slot || "0925") === k ? "on" : "",
+        ),
+      )
+      .join("") +
+    "</div>";
+  if (snap && ["0925", "live"].includes(snap.slot)) return top + ranked(snap);
   if (!snap)
     return (
       top +
-      empty("暂无选股快照。交易日 09:35 和 09:40 采集，数据未就绪时暂停选股。")
+      empty(
+        "暂无选股快照。交易日 09:25 竞价定榜，09:35 和 09:40 模型复核，全天榜在连续交易时段更新。",
+      )
     );
   let rows = [...snap.rows];
   if (dragon) rows.sort((a, b) => b.est_multi - a.est_multi);
@@ -110,7 +218,7 @@ function board() {
         "</div><p>" +
         (dragon
           ? "按三板估计降序，左侧保留综合名次"
-          : "按 PC 综合分排序，点击查看依据") +
+          : "按模型综合分排序，点击查看依据") +
         "</p><div>" +
         rows
           .map(
@@ -242,7 +350,9 @@ function render() {
     (Date.parse(state.at) - Date.parse(state.worker) > 90000 &&
       Date.parse(state.at) - (Date.parse(state.auction?.at) || 0) > 90000);
   let issues = [
-    state.sync?.free ? "免费观察版 · 减持、解禁等风险未核全，模型买入提醒停用" : "",
+    state.sync?.free
+      ? "免费观察版 · 减持、解禁等风险未核全，模型买入提醒停用"
+      : "",
     stale ? "云端任务未就绪或心跳中断" : "",
     !state.sync?.ok
       ? "同步未就绪 · " +
@@ -278,17 +388,6 @@ async function refresh() {
     state = next;
     localStorage.dragon = key;
     if (!previous || previous.date !== next.date) slot = "";
-    if (
-      !slot ||
-      previous?.["0940"]?.date !== next["0940"]?.date ||
-      previous?.["0935"]?.date !== next["0935"]?.date
-    )
-      slot =
-        next["0940"]?.date === next.date
-          ? "0940"
-          : next["0935"]?.date === next.date
-            ? "0935"
-            : "";
     render();
   } catch (e) {
     $("#notice").innerHTML =
@@ -326,9 +425,14 @@ document.addEventListener("click", async (e) => {
     }
     if (a === "slot") {
       slot = x;
-      if (!state[x]) return toast("该时点暂无快照");
+      dragon = false;
     }
     if (a === "dragon" || a === "normal") dragon = a === "dragon";
+    if (a === "factor")
+      return factor(
+        selected(),
+        selected().rows.find((r) => r.rank == x),
+      );
     if (a === "row") return detail(selected().rows.find((r) => r.rank == x));
     if (a === "edit") return edit(x);
     if (a === "remove") {
@@ -388,4 +492,22 @@ $("#refresh").onclick = refresh;
 setInterval(() => {
   if (key && !document.hidden && !modal.open) refresh();
 }, 10000);
-refresh();
+async function start() {
+  if (location.hash.startsWith("#pair=")) {
+    const code = location.hash.slice(6);
+    history.replaceState(null, "", location.pathname);
+    try {
+      const res = await fetch("/pair", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code }),
+      });
+      if (!res.ok) throw Error();
+      key = (await res.json()).key;
+    } catch {
+      toast("配对码失效，请在电脑上重新生成");
+    }
+  }
+  await refresh();
+}
+start();

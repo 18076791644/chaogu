@@ -302,3 +302,13 @@ label {
     padding: 11px;
   }
 }
+
+.slots {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin-bottom: 12px;
+}
+.slots button {
+  padding: 10px 2px;
+  font-variant-numeric: tabular-nums;
+}

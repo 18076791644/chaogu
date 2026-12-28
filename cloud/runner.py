@@ -13,8 +13,9 @@ from dh.live import auction_recorder as rec, quotes
 from dh.live.universe import load_mainboard_universe
 from update import sync, read, previous, shift
 import free_mode as lite
+import ranking
 
-FREE = os.getenv("DRAGON_MODE") == "free"
+FREE = os.getenv("DRAGON_MODE", "free") == "free"
 
 
 def session(dt):
@@ -215,6 +216,8 @@ def watch_loop():
 def run():
     if datetime.now().astimezone().utcoffset() != now().utcoffset():
         raise RuntimeError("Set TZ=Asia/Shanghai")
+    if FREE:
+        threading.Thread(target=ranking.rolling, daemon=True).start()
     threading.Thread(target=watch_loop, daemon=True).start()
     while True:
         try:
@@ -259,7 +262,7 @@ def run():
             if (
                 ready
                 and get("prepared") != dt
-                and clock < "094100"
+                and (FREE or clock < "094100")
                 and not "091445" <= clock <= "092506"
             ):
                 try:
@@ -280,6 +283,20 @@ def run():
                 alert(dt + "miss", "未采集今日竞价")
             if not ready and clock >= "091200":
                 alert(dt + "data", "盘前数据未就绪，今日选股暂停")
+            if (
+                FREE
+                and ready
+                and "092507" <= clock < "092555"
+                and get("0925", {}).get("date") != dt
+            ):
+                if time.time() >= get("auction_retry", 0):
+                    put("auction_retry", time.time() + 9)
+                    ranking.snapshot(dt, True)
+                    alert(dt + "opening", "09:25 竞价观察榜已更新")
+            if FREE and clock >= "092600" and get("0925", {}).get("date") != dt:
+                alert(
+                    dt + "opening_gap", "09:25 缺少完整行情或竞价特征，未发布当日排名"
+                )
             slot = clock[:4]
             if (
                 ready

@@ -20,6 +20,84 @@ class Checks(unittest.TestCase):
         self.client = api.app.test_client()
         self.auth = {"Authorization": "Bearer " + "x" * 48}
 
+    def test_private_pair(self):
+        import hashlib
+        import time
+
+        code = "z" * 43
+        k = "pair-" + hashlib.sha256(code.encode()).hexdigest()
+        put(k, int(time.time()) - 1)
+
+        def request():
+            return self.client.post("/pair", json={"code": code})
+
+        self.assertEqual(request().status_code, 401)
+        put(k, int(time.time()) + 300)
+        self.assertEqual(request().get_json()["key"], "x" * 48)
+        self.assertEqual(request().status_code, 401)
+
+    def test_rankings(self):
+        dt = "20261229"
+        codes = [str(i) for i in range(2500)]
+        p = pd.DataFrame(
+            dict(
+                ts_code=codes,
+                dt=dt,
+                prev="20261228",
+                avg20=1e8,
+                streak=1,
+                boards=2,
+                chg5=0.05,
+            )
+        )
+        q = pd.DataFrame(
+            dict(
+                ts_code=codes,
+                name="demo",
+                open=10.2,
+                price=10.6,
+                high=10.7,
+                prev_close=10,
+                limit_up=11,
+                amount_yuan=range(1, 2501),
+                amount_wan=1,
+                quote_time=dt + "092506",
+            )
+        )
+        a = pd.DataFrame(
+            dict(
+                ts_code=codes,
+                dt=dt,
+                bins=30,
+                tail_bins=3,
+                final_time=92506000,
+                opening=10.2,
+                v24=range(1, 2501),
+                rush=0.01,
+                lift=0.03,
+                expansion=0.3,
+                imbalance=0.1,
+                fade=0.2,
+            )
+        )
+        stamp = datetime(2026, 12, 29, 9, 25, 9)
+        snap = ranking.build(p, q, stamp, a)
+        self.assertEqual(snap["rows"][0]["ts_code"], "2499")
+        self.assertEqual(
+            snap, ranking.build(p, q.assign(price=1, high=100, amount_yuan=0), stamp, a)
+        )
+        with self.assertRaises(ValueError):
+            ranking.build(p, q, stamp, a.assign(bins=1))
+        with self.assertRaises(ValueError):
+            ranking.build(p, q, stamp.replace(hour=10))
+        with self.assertRaises(ValueError):
+            ranking.build(p, q.assign(quote_time=dt + "092511"), stamp, a)
+        q["quote_time"] = dt + "100005"
+        live = ranking.build(p, q, stamp.replace(hour=10, minute=0))
+        self.assertEqual(live["slot"], "live")
+        self.assertEqual(len(live["rows"]), 30)
+        self.assertAlmostEqual(live["rows"][0]["gain"], 0.06)
+
     def test_access(self):
         self.assertEqual(self.client.get("/api/state").status_code, 401)
         self.assertEqual(
@@ -123,7 +201,9 @@ class Checks(unittest.TestCase):
             self.assertEqual(get("0935")["ideas"], [])
 
     def test_free_calendar(self):
-        days = pd.DataFrame([dict(cal_date="20261229", pretrade_date="20261228", is_open=1)])
+        days = pd.DataFrame(
+            [dict(cal_date="20261229", pretrade_date="20261228", is_open=1)]
+        )
         with patch.object(lite, "sessions", return_value=days):
             self.assertEqual(lite.previous("20261229"), ("20261228", True))
             with self.assertRaises(ValueError):
@@ -148,9 +228,9 @@ class Checks(unittest.TestCase):
     def test_auction(self):
         dt = "20261225"
         self.assertEqual(len(rec.build_schedule(dt)), 58)
-        with patch("runner.load_mainboard_universe", return_value=["600000.SH"]), patch(
-            "runner.now", return_value=datetime(2026, 12, 25, 10, tzinfo=CN)
-        ):
+        with patch.object(lite, "universe", return_value=["600000.SH"]), patch(
+            "runner.load_mainboard_universe", return_value=["600000.SH"]
+        ), patch("runner.now", return_value=datetime(2026, 12, 25, 10, tzinfo=CN)):
             self.assertFalse(auction(dt)["complete"])
 
     def test_all_rounds(self):
@@ -180,9 +260,15 @@ class Checks(unittest.TestCase):
             ).to_parquet(folder / (label + ".parquet"))
             return dict(missing=0, stale_date=0)
 
-        with patch("runner.load_mainboard_universe", return_value=["600000.SH"]), patch(
+        with patch.object(lite, "universe", return_value=["600000.SH"]), patch(
+            "runner.load_mainboard_universe", return_value=["600000.SH"]
+        ), patch(
             "runner.now", return_value=datetime(2026, 12, 25, 9, 14, tzinfo=CN)
-        ), patch("runner.time.sleep"), patch.object(rec, "run_round", record):
+        ), patch(
+            "runner.time.sleep"
+        ), patch.object(
+            rec, "run_round", record
+        ):
             report = auction(dt)
             self.assertTrue(report["complete"])
             self.assertEqual(len(report["rounds"]), 58)
