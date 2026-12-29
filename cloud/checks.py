@@ -145,6 +145,39 @@ class Checks(unittest.TestCase):
                     )
                     self.assertEqual(len(list(files)), 3)
 
+    def test_workspace(self):
+        second = api.app.test_client()
+
+        def call(client, **kwargs):
+            return client.post("/api/desk", json=kwargs, headers=self.auth).get_json()
+
+        self.assertEqual(
+            second.post("/api/desk", json={"cmd": "profile"}).status_code, 401
+        )
+        self.assertEqual(second.get("/desk/terminal.py").status_code, 404)
+        self.assertIn("error", call(second, cmd="rebuild"))
+        call(self.client, cmd="profile", key="favs", code="600000.SH", add=True)
+        call(second, cmd="profile", key="favs", code="000001.SZ", add=True)
+        call(second, cmd="profile", key="memo:20261229:600000.SH", value="note")
+        a = call(self.client, cmd="profile")["data"]
+        self.assertEqual(a["favs"], ["600000.SH", "000001.SZ"])
+        self.assertEqual(a["memo:20261229:600000.SH"], "note")
+        self.assertIn(
+            "error", call(second, cmd="profile", key="worker", value="override")
+        )
+        put(
+            "0935",
+            dict(
+                date=day(),
+                rows=[dict(rank=1, ts_code="600000.SH")],
+                mood={},
+                complete=False,
+            ),
+        )
+        state2 = second.get("/api/state", headers=self.auth).get_json()
+        snap = call(self.client, cmd="pulse_forward", dt=day())["data"]
+        self.assertEqual(snap[0]["rows"], state2["0935"]["rows"])
+
     def test_access(self):
         self.assertEqual(self.client.get("/api/state").status_code, 401)
         self.assertEqual(

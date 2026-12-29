@@ -1,8 +1,8 @@
 @echo off
+setlocal
 cd /d "%~dp0.."
-if exist "D:\conda\pythonw.exe" (
-  start "" "D:\conda\pythonw.exe" "desktop\terminal.py"
-) else (
-  python desktop\terminal.py
-  if errorlevel 1 pause
-)
+set PYTHONUTF8=1
+set "PY=python"
+if exist "D:\conda\python.exe" set "PY=D:\conda\python.exe"
+"%PY%" desktop\unified.py
+if errorlevel 1 pause

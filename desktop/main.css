@@ -794,3 +794,20 @@ select {
     display: table-cell;
   }
 }
+
+.unified{color:var(--gold);text-align:center;text-decoration:none;padding:10px 4px;display:block}
+@media(max-width:760px){
+:root{--rail:0px}
+aside{position:static;width:100%;height:auto;display:block}
+aside .brand, aside .bottom,nav label{display:none}
+nav{margin:0;display:flex;overflow:auto;gap:4px;padding:6px}
+nav button{font-size:13px;flex:none;width:auto;gap:4px;padding:9px}
+nav svg{display:none}
+main{margin:0;padding:0 10px 50px}
+header,.bar,.actions,.row,#tools,.metrics{flex-wrap:wrap}
+.grid>* , .book>*,main,section,.card{min-width:0;max-width:100%}
+.card,article,dialog{overflow:auto}
+dialog{max-width:96vw}
+}
+
+.unified[hidden]{display:none}

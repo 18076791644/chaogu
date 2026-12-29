@@ -1,6 +1,8 @@
-# 猎龙台 · 单人移动版
+# 猎龙台统一版
 
-PC 负责训练，服务器独立运行行情录制、特征更新、短线推理、条件提醒、Web Push 与移动网页。沿用 dh.pulse.forward.capture 和 dh.pulse.service.view。无委托接口。仅适合个人私用，数据源需具备相应权限。
+PC 启动 desktop/start.cmd，安卓使用原私网地址。根路径展示统一实时榜和提醒，/desk/ 提供九个研究页面，两种屏幕使用同一套网页、同一个鉴权服务和账号。/api/desk 只允许清单内的查询与个人自选、笔记写入。付费增量缺失时现有免费观察数据仍可查看，完整历史账本不计入实时业绩。原 PC 本地操作通过 desktop/offline.cmd 保留。
+
+在有历史训练成果的 PC 上运行 python cloud/export_workspace.py 新目录。两个压缩包均为私人数据，不提交。校验后将 archive.zip 和 tape.zip 解压到 DRAGON_HOME/research 的同级临时目录，检查后替换研究目录，保留旧版本备份，重启 API 使缓存更新。在 research/derived/pulse 下建立 forward 到 ../../../derived/pulse/forward 的目录链接以访问历史运行快照。保留原有 data/cloud/tables、derived 与 lite-models 以便独立盘中调度。历史研究包按发布版本更新，日常实时任务不会修改历史回测。部署需包含 desktop 的网页资源和 terminal.py。
 
 ## 免费观察模式
 

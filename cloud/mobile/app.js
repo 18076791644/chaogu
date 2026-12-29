@@ -59,6 +59,7 @@ async function api(path, body) {
   return res.json();
 }
 function logout() {
+  $("#desk").hidden=true;
   localStorage.removeItem("dragon");
   key = "";
   state = null;
@@ -344,6 +345,7 @@ function events() {
   );
 }
 function render() {
+  $("#desk").hidden=false;
   $("#clock").textContent = "沪深 · " + state.at.slice(11, 19);
   let stale =
     !state.worker ||

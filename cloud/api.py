@@ -7,6 +7,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 app = Flask(__name__, static_folder=None)
+import workspace_api
+
+workspace_api.install(app)
 app.config["MAX_CONTENT_LENGTH"] = 16384
 ROOT = Path(__file__).parent / "mobile"
 
@@ -35,7 +38,7 @@ def headers(resp):
         }
     )
     if (
-        request.path == "/api/state"
+        request.path in ("/api/state", "/api/desk")
         and resp.status_code == 200
         and request.accept_encodings["gzip"] > 0
         and resp.calculate_content_length() > 4096

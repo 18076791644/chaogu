@@ -8,3 +8,10 @@
 !cloud/mobile/**
 **/__pycache__
 **/.env*
+
+!desktop/
+!desktop/terminal.py
+!desktop/main.css
+!desktop/index.html
+!desktop/app.js
+!desktop/mark.svg

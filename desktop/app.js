@@ -153,15 +153,29 @@ function toast(s) {
   clearTimeout(timer);
   timer = setTimeout(() => (t.style.display = "none"), 4100);
 }
+const shared=location.pathname.startsWith("/desk/");
+let profile={};
+async function syncProfile(change={}){
+  if(!shared)return;
+  profile=await api("profile",change);
+  favs=new Set(profile.favs||[]);
+}
+function note(k){return shared?profile[k]:localStorage.getItem(k)}
+async function saveNote(key,value){
+  if(shared)return syncProfile({key,value});
+  if(value==null)localStorage.removeItem(key);
+  else localStorage.setItem(key,value);
+}
 async function api(cmd, params = {}) {
-  let r = await fetch("/api", {
+  let r = await fetch(shared?"/api/desk":"/api", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-Session": $("meta[name=token]").content,
+      ...(shared?{Authorization:"Bearer "+localStorage.dragon}:{"X-Session": $("meta[name=token]").content}),
     },
     body: JSON.stringify({ cmd, ...params }),
   });
+  if(shared && r.status===401){location.replace("/");throw Error("请重新登录")}
   if (!r.ok) throw Error("服务连接异常，请重新打开猎龙台");
   const o = await r.json();
   if (o.error) throw Error(o.error);
@@ -176,10 +190,11 @@ const get = async (cmd, params = {}) => {
   return cache[k];
 };
 setInterval(
-  () => api("ping").catch(() => ($("#status").textContent = "本地连接中断")),
+  () => api("ping").catch(() => ($("#status").textContent = "连接中断")),
   30000,
 );
 function chrome() {
+  $(".unified").hidden=!shared;
   $("nav").innerHTML = Object.entries(pages)
     .map(
       ([k, t]) =>
@@ -437,7 +452,7 @@ async function live(token) {
     );
   body.insertAdjacentHTML(
     "afterbegin",
-    `<div class="card" style="margin-bottom:16px">${bar(date(day) + " · 上海时间", `<span id="clock"></span>${a.length ? '<select id="snap">' + a.map((x) => option(x.stamp, x.stamp.slice(0, 6), cur.stamp)).join("") + "</select>" : ""}${health.cloud ? "云端同步" : btn("prepare", "盘前准备") + btn("auto", auto ? "停止自动采集" : "自动采集", auto ? "gold" : "") + btn("capture", "立即采集", "accent")}`)}<div class="foot">${cur ? "快照来源 " + h(cur.state[0].auction_source) + " · " + num(cur.state[0].compute_ms, 0) + " ms · " : ""}${health.cloud ? (cur && !cur.complete ? "云端竞价不完整，暂停买入观察提醒。" : "读取手机同源快照，点击刷新更新。") : "自动采集仅在客户端打开时运行。竞价原始录盘需提前运行盘前程序。不会提交委托。"}</div></div>`,
+    `<div class="card" style="margin-bottom:16px">${bar(date(day) + " · 上海时间", `<span id="clock"></span>${a.length ? '<select id="snap">' + a.map((x) => option(x.stamp, x.stamp.slice(0, 6), cur.stamp)).join("") + "</select>" : ""}${health.cloud ? "云端同步" : btn("prepare", "盘前准备") + btn("auto", auto ? "停止自动采集" : "自动采集", auto ? "gold" : "") + btn("capture", "立即采集", "accent")}`)}<div class="foot">${cur ? "快照来源 " + h(cur.state[0].auction_source) + " · " + num(cur.state[0].compute_ms, 0) + " ms · " : ""}${health.cloud ? (cur && !cur.complete ? "观察快照，风险或竞价数据未核全，暂停买入提醒。" : "读取手机同源快照，点击刷新更新。") : "自动采集仅在客户端打开时运行。竞价原始录盘需提前运行盘前程序。不会提交委托。"}</div></div>`,
   );
 }
 async function watch(token) {
@@ -710,7 +725,7 @@ function practice(i, show = false) {
     key = "memo:" + r.dt + ":" + r.ts_code;
   popup(
     tracks[lesson] + " · " + name(r.ts_code) + " " + date(r.dt),
-    `<div class="stack"><p>早盘涨幅 ${change(r.gain)}　尾段抬升 ${change(r.rush)}　模型三日收益代理 ${change(r.est_net)}</p>${show ? `<div class="callout">当日连板高度 ${r.board}　次日高度 ${r.next_board}　实际三日收益代理 ${change(r.net)}。这是历史结果，不能据此认定可成交。</div>` : "<p>" + courses[lesson][1] + "</p>"}<textarea id="journal" placeholder="哪些信号支持你的判断？出现什么情况会放弃？">${h(localStorage.getItem(key) || "")}</textarea><div class="actions">${btn("save:" + key, "保存笔记", "accent")}${show ? btn("jump:" + r.dt + "," + r.ts_code, "回到当日观察池") : btn("reveal:" + i, "揭晓结果")}</div></div>`,
+    `<div class="stack"><p>早盘涨幅 ${change(r.gain)}　尾段抬升 ${change(r.rush)}　模型三日收益代理 ${change(r.est_net)}</p>${show ? `<div class="callout">当日连板高度 ${r.board}　次日高度 ${r.next_board}　实际三日收益代理 ${change(r.net)}。这是历史结果，不能据此认定可成交。</div>` : "<p>" + courses[lesson][1] + "</p>"}<textarea id="journal" placeholder="哪些信号支持你的判断？出现什么情况会放弃？">${h(note(key) || "")}</textarea><div class="actions">${btn("save:" + key, "保存笔记", "accent")}${show ? btn("jump:" + r.dt + "," + r.ts_code, "回到当日观察池") : btn("reveal:" + i, "揭晓结果")}</div></div>`,
   );
 }
 
@@ -856,7 +871,7 @@ function exportOrders() {
 async function render() {
   let token = ++rev;
   chrome();
-  body.innerHTML = empty("正在读取本地数据…");
+  body.innerHTML = empty("正在读取数据…");
   try {
     if (["home", "dragon", "tape"].includes(page)) {
       await historyView(token);
@@ -864,10 +879,12 @@ async function render() {
       tools.insertAdjacentHTML("afterbegin", btn("extra", "经典对照", "chip"));
     } else
       await { live, watch, lab, timing, learn, data: dataPage }[page](token);
-    if (page === "live" && token === rev)
+    if (shared && token === rev && page==="data")
+        body.insertAdjacentHTML("afterbegin",'<div class="callout">这里是 PC 历史研究数据目录。实时更新与竞价覆盖请查看实时榜。</div>');
+      if (page === "live" && token === rev)
       body.insertAdjacentHTML(
         "beforeend",
-        `<div class="card" style="margin-top:16px">${bar("前向观察", `<input id="archiveDate" type="date" value="${date(today())}">${btn("archive", "查看留档与 T+1 / 3 / 5") + btn("classic", "经典引擎采集")}`)}</div>`,
+        `<div class="card" style="margin-top:16px">${bar("前向观察", `<input id="archiveDate" type="date" value="${date(today())}">${btn("archive", "查看留档与 T+1 / 3 / 5") + (shared?"":btn("classic", "经典引擎采集"))}`)}</div>`,
       );
   } catch (e) {
     if (token === rev)
@@ -888,7 +905,8 @@ function go(k) {
   window.scrollTo(0, 0);
   return render();
 }
-function setFav(c) {
+async function setFav(c) {
+  if(shared)return syncProfile({key:"favs",code:c,add:!favs.has(c)});
   if (favs.has(c)) favs.delete(c);
   else if (favs.size < 60) favs.add(c);
   else return toast("最多 60 只");
@@ -905,6 +923,7 @@ function select(c) {
 async function action(k, v) {
   switch (k) {
     case "nav":
+      await syncProfile();
       return go(v);
     case "refresh":
       cache = {};
@@ -933,10 +952,10 @@ async function action(k, v) {
       $("#list").scrollTop = 0;
       return list();
     case "fav":
-      setFav(selected);
+      await setFav(selected);
       return detail();
     case "remove":
-      setFav(v);
+      await setFav(v);
       break;
     case "add": {
       let code = $("#addcode").value.trim();
@@ -944,7 +963,7 @@ async function action(k, v) {
         return toast("请输入 60 或 00 开头的六位主板代码");
       let c = code + (code.startsWith("60") ? ".SH" : ".SZ");
       if (!names[c]) return toast("证券基础表中没有该代码");
-      if (!favs.has(c)) setFav(c);
+      if (!favs.has(c)) await setFav(c);
       break;
     }
     case "quote":
@@ -1017,7 +1036,7 @@ async function action(k, v) {
       lesson = v;
       break;
     case "reveal":
-      localStorage.setItem(
+      await saveNote(
         "memo:" + cases[v].dt + ":" + cases[v].ts_code,
         $("#journal").value,
       );
@@ -1027,18 +1046,19 @@ async function action(k, v) {
       let key = "memo:" + (page === "live" ? today() : dt) + ":" + selected;
       return popup(
         name(selected) + " · 复盘笔记",
-        `<textarea id="journal" placeholder="入选原因、风险、退出条件与验证结果">${h(localStorage.getItem(key) || "")}</textarea>${btn("save:" + key, "保存到本机", "accent")}`,
+        `<textarea id="journal" placeholder="入选原因、风险、退出条件与验证结果">${h(note(key) || "")}</textarea>${btn("save:" + key, shared?"保存至云端":"保存到本机", "accent")}`,
       );
     }
     case "save":
-      localStorage.setItem(v, $("#journal").value);
+      await saveNote(v, $("#journal").value);
       modal.close();
-      return toast("已保存至本机");
+      return toast(shared?"已保存至云端":"已保存至本机");
     case "notes":
+      await syncProfile();
       return popup(
         "我的复盘笔记",
-        Object.keys(localStorage)
-          .filter((k) => k.startsWith("memo:") && localStorage.getItem(k))
+        Object.keys(shared?profile:localStorage)
+          .filter((k) => k.startsWith("memo:") && note(k))
           .sort()
           .reverse()
           .map((k) => {
@@ -1046,7 +1066,7 @@ async function action(k, v) {
             return panel(
               date(d) + " · " + name(c),
               '<div class="pad" style="white-space:pre-wrap">' +
-                h(localStorage.getItem(k)) +
+                h(note(k)) +
                 "</div>",
               btn("delete:" + k, "删除", "ghost"),
             );
@@ -1054,7 +1074,7 @@ async function action(k, v) {
           .join("") || empty("尚未保存笔记"),
       );
     case "delete":
-      if (confirm("确定删除本条笔记？")) localStorage.removeItem(v);
+      if (confirm("确定删除本条笔记？")) await saveNote(v,null);
       return action("notes");
     case "archive":
       return archive();
@@ -1198,6 +1218,7 @@ setInterval(() => {
 }, 1000);
 async function boot() {
   try {
+    await syncProfile();
     [health, names, calendar] = await Promise.all([
       api("health"),
       api("directory"),
@@ -1205,11 +1226,11 @@ async function boot() {
     ]);
     dt = dt || calendar.at(-1);
     $("#status").textContent =
-      health.session === "open_day" ? "本地引擎 · 交易日" : "本地引擎 · 休市";
+      shared?"统一云端 · 历史研究":health.session === "open_day" ? "本地引擎 · 交易日" : "本地引擎 · 休市";
     await render();
   } catch (e) {
     body.innerHTML =
-      empty("无法读取本地引擎 · " + e.message) + btn("refresh", "重试");
+      empty("无法读取引擎 · " + e.message) + btn("refresh", "重试");
   }
 }
 boot();
