@@ -1,5 +1,6 @@
 """Single-owner mobile API. Expose only through HTTPS."""
 
+from dh.live.windows import phase
 from state import HOME, db, put, get, alert, day, now
 from flask import Flask, request, abort, send_from_directory
 import secrets, os, re, time, hashlib
@@ -99,6 +100,7 @@ def static_file(name="index.html"):
     if name not in (
         "index.html",
         "app.js",
+        "windows.js",
         "style.css",
         "sw.js",
         "app.webmanifest",
@@ -121,6 +123,16 @@ def android_alerts():
     return {"now": stamp, "events": rows[::-1]}
 
 
+@app.get("/api/windows")
+def windows_history():
+    from window_feed import history
+    date = request.args.get("date", "")
+    key = request.args.get("key", "")
+    if not re.fullmatch("[0-9]{8}", date) or (key and not re.fullmatch(date+"[0-9]{4}", key)):
+        abort(400)
+    return history(date, key)
+
+
 @app.get("/api/state")
 def state():
     with db() as c:
@@ -128,6 +140,7 @@ def state():
             "select stamp,message,status from alerts order by rowid desc limit 80"
         ).fetchall()
     return dict(
+        window_phase=phase(int(now().strftime("%H%M"))),
         date=day(),
         at=now().isoformat(),
         events=events,
@@ -140,7 +153,8 @@ def state():
                 "watch",
                 "worker",
                 "sync",
-                "full_status",
+                "window_view",
+                "window_health",
                 "prepared_kind",
                 "prepared",
                 "auction",

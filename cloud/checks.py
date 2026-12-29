@@ -20,31 +20,49 @@ class Checks(unittest.TestCase):
         self.client = api.app.test_client()
         self.auth = {"Authorization": "Bearer " + "x" * 48}
 
-    def test_unified_daily_gate(self):
-        dt, prev = "20261229", "20261228"
-        frame = pd.DataFrame([dict(dt=dt, prev=prev)])
-        with patch("runner.MODE", "unified"), patch("runner.FREE", False), patch.object(
-            forward, "prepare", return_value=frame
-        ) as full, patch.object(lite, "prepare", return_value=frame) as fallback:
-            put("sync", dict(ok=True, free=False, through=prev))
-            prepare_day(dt, prev)
-            full.assert_called_once_with(dt)
-            self.assertTrue(prepared(dt))
-            put("sync", dict(ok=True, free=True, through=prev))
-            self.assertFalse(prepared(dt))
-            prepare_day(dt, prev)
-            fallback.assert_called_once_with(dt)
+    def test_window_feed(self):
+        from window_feed import record
+        stamp=datetime(2026,12,29,14,30,5,tzinfo=CN)
+        row=dict(ts_code="600743.SH",source="tencent",price=10.3,prev_close=10.,
+                 limit_up=11.,name="sample",open=10.1,quote_time="20261229143002")
+        def feed(**fields):
+            record(stamp,dict(rows=[dict(row,**fields)],failed=0),[row["ts_code"]])
+        feed()
+        feed(price=10.2)
+        url="/api/windows?date=20261229&key=202612291430"
+        self.assertEqual(self.client.get(url).status_code,401)
+        item=self.client.get(url,headers=self.auth).json["snapshot"]
+        self.assertEqual(item["rows"][0]["price"],10.3)
+        for bad in [dict(source="sina"),dict(quote_time="20261229142000"),
+                    dict(quote_time="20261229143006")]:
             with self.assertRaises(ValueError):
-                prepare_day(dt, "20261225")
-            self.assertFalse(prepared(dt))
+                feed(**bad)
+        with self.assertRaises(ValueError):
+            record(stamp,dict(rows=[row],failed=1),[row["ts_code"]])
 
-    def test_no_token_does_not_call_provider(self):
-        with patch.dict(os.environ, DATAAPI_TOKEN=""), patch("runner.MODE", "unified"), patch(
-            "runner.sync"
-        ) as api_sync, patch.object(lite, "sync", return_value=True):
+    def test_window_clock(self):
+        for t,name in [(1009,"wrap"),(1010,"quiet"),(1429,"quiet"),(1430,"late"),(1457,"closing")]:
+            self.assertEqual(market_phase(t),name)
+        for hour,minute,expected in [(10,10,0),(14,29,0),(14,30,1)]:
+            stamp=datetime(2026,12,29,hour,minute,tzinfo=CN)
+            q=dict(ts_code="600000.SH",price=9,quote_time=stamp.strftime("%Y%m%d%H%M%S"))
+            check_rules([dict(code=q["ts_code"],buy=10)], [q], stamp)
+            self.assertEqual(len(self.client.get("/api/state",headers=self.auth).json["events"]),expected)
+
+    def test_free_runtime(self):
+        with patch.dict(os.environ, DATAAPI_TOKEN="ignored"), patch(
+            "update.sync", side_effect=AssertionError
+        ), patch.object(lite, "sync", return_value=True) as free:
             self.assertTrue(refresh("20261229", False))
-            api_sync.assert_not_called()
-            self.assertFalse(get("full_status")["ok"])
+            free.assert_called_once_with("20261229", False)
+            self.assertTrue(limited())
+        frame = pd.DataFrame([dict(dt="20261229", prev="20261228")])
+        with patch.object(lite, "prepare", return_value=frame):
+            prepare_day("20261229", "20261228")
+            self.assertTrue(prepared("20261229"))
+            with self.assertRaises(ValueError):
+                prepare_day("20261229", "20261225")
+            self.assertFalse(prepared("20261229"))
 
     def test_android_alerts(self):
         url = "/api/android-alerts"
@@ -349,16 +367,14 @@ class Checks(unittest.TestCase):
     def test_expired_token(self):
         c = Mock()
         c.call_api.side_effect = RuntimeError("40101 secret")
-        self.assertFalse(sync("20261228", client=c))
+        self.assertFalse(update.sync("20261228", client=c))
         self.assertEqual(get("sync")["status"], "令牌过期")
         self.assertNotIn("secret", str(get("sync")))
 
     def test_auction(self):
         dt = "20261225"
         self.assertEqual(len(rec.build_schedule(dt)), 58)
-        with patch.object(lite, "universe", return_value=["600000.SH"]), patch(
-            "runner.load_mainboard_universe", return_value=["600000.SH"]
-        ), patch("runner.now", return_value=datetime(2026, 12, 25, 10, tzinfo=CN)):
+        with patch.object(lite, "universe", return_value=["600000.SH"]), patch("runner.now", return_value=datetime(2026, 12, 25, 10, tzinfo=CN)):
             self.assertFalse(auction(dt)["complete"])
 
     def test_all_rounds(self):
@@ -389,8 +405,6 @@ class Checks(unittest.TestCase):
             return dict(missing=0, stale_date=0)
 
         with patch.object(lite, "universe", return_value=["600000.SH"]), patch(
-            "runner.load_mainboard_universe", return_value=["600000.SH"]
-        ), patch(
             "runner.now", return_value=datetime(2026, 12, 25, 9, 14, tzinfo=CN)
         ), patch(
             "runner.time.sleep"
@@ -408,7 +422,7 @@ class Checks(unittest.TestCase):
 
     def test_missing_calendar(self):
         with self.assertRaises(ValueError):
-            previous(pd.DataFrame(columns=["exchange", "cal_date"]), "20261225")
+            update.previous(pd.DataFrame(columns=["exchange", "cal_date"]), "20261225")
 
 
 if __name__ == "__main__":

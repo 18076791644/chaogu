@@ -150,6 +150,8 @@ def capture(dest, *, prior_file=None):
     with connect(4) as c:
         auc, source = morning(c, dt)
     response = quotes.fetch_quotes(prior.ts_code)
+    if response.get("failed") or any(r.get("source") != "tencent" for r in response["rows"]):
+        raise ValueError("Incomplete or mixed quote batches")
     stamp = datetime.now(monitor.CN)
     if stamp.minute != now.minute or stamp.hour != 9 or stamp.date() != now.date():
         raise ValueError("Snapshot missed")

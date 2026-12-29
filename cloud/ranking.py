@@ -121,9 +121,7 @@ def build(prior, quotes_df, stamp, auction=None, replay=False):
 
 
 def snapshot(dt, opening):
-    is_lite = get("sync", {}).get("free", True)
-    path = (lite.DIR / "prior" / (dt + ".parquet") if is_lite
-            else forward.ROOT / "forward" / dt / "prior.parquet")
+    path = lite.DIR / "prior" / (dt + ".parquet")
     prior = pd.read_parquet(path)
     auc = None
     if opening:
@@ -132,6 +130,8 @@ def snapshot(dt, opening):
         if source != "retail_proxy":
             raise ValueError("No real-time auction")
     data = quotes.fetch_quotes(prior.ts_code.tolist(), batch=100, workers=8, timeout=4)
+    if data["failed"] or any(r.get("source")!="tencent" for r in data["rows"]):
+        raise ValueError("incomplete or mixed sources")
     stamp = now()
     if stamp.strftime("%Y%m%d") != dt or (opening and stamp.strftime("%H%M") != "0925"):
         raise ValueError("Expired snapshot")
@@ -147,15 +147,11 @@ def rolling():
             h = stamp.strftime("%H%M%S")
             if "093005" <= h <= "113000" or "130005" <= h <= "150000":
                 sync = get("sync", {})
-                if sync.get("free"):
-                    prev, opened = lite.previous(dt)
-                else:
-                    from update import previous, read
-                    prev, opened = previous(read("trade_cal"), dt)
+                prev, opened = lite.previous(dt)
                 if (
                     opened
                     and sync.get("ok")
-                    and get("prepared_kind") == ("lite" if sync.get("free") else "full")
+                    and sync.get("free") and get("prepared_kind") == "lite"
                     and sync.get("through") == prev
                     and get("prepared") == dt
                 ):

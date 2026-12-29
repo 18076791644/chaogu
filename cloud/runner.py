@@ -10,52 +10,37 @@ configure()
 import pandas as pd
 from dh.pulse import forward, service
 from dh.live import auction_recorder as rec, quotes
-from dh.live.universe import load_mainboard_universe
-from update import sync, read, previous, shift
+from datetime import timedelta
+from dh.live.windows import phase as market_phase
 import free_mode as lite
 import ranking
 
-MODE = os.getenv("DRAGON_MODE", "unified")
-if MODE not in {"unified", "free", "full"}:
-    raise ValueError("Unknown DRAGON_MODE")
-FREE = MODE == "free"
+MODE = "free"
+FREE = True
 
 
 def limited():
-    return FREE or (MODE == "unified" and get("sync", {}).get("free", True))
+    return True
 
 
 def prepared(dt):
-    return get("prepared") == dt and get("prepared_kind") == ("lite" if limited() else "full")
+    return get("prepared") == dt and get("prepared_kind") == "lite"
 
 
 def prepare_day(dt, prev):
-    is_lite = limited()
     put("prepared", None)
-    frame = lite.prepare(dt) if is_lite else forward.prepare(dt)
+    frame = lite.prepare(dt)
     if not frame.prev.eq(prev).all() or not frame.dt.eq(dt).all():
         raise ValueError("Wrong prior session")
-    put("prepared_kind", "lite" if is_lite else "full")
+    put("prepared_kind", "lite")
     put("prepared", dt)
 
 
-
 def session(dt):
-    return lite.previous(dt) if limited() else previous(read("trade_cal"), dt)
+    return lite.previous(dt)
 
 
 def refresh(dt, closing):
-    if FREE:
-        return lite.sync(dt, closing)
-    if MODE == "full" or os.environ.get("DATAAPI_TOKEN", "").strip():
-        if sync(dt, closing, deadline=None if closing else now().replace(hour=9, minute=12, second=0)):
-            put("full_status", get("sync"))
-            return True
-        put("full_status", get("sync"))
-        if MODE == "full":
-            return False
-    else:
-        put("full_status", dict(ok=False, date=dt, status="完整日增量未授权"))
     return lite.sync(dt, closing)
 
 
@@ -111,7 +96,7 @@ def auction(dt):
     if report.get("date") != dt:
         report = dict(date=dt, total=len(schedule), rounds={}, leaders=[])
     put("auction", report)
-    universe = lite.universe(dt) if limited() else load_mainboard_universe()
+    universe = lite.universe(dt)
     args = SimpleNamespace(batch=100, workers=16)
     with ThreadPoolExecutor(max_workers=args.workers) as ex:
         for target in schedule:
@@ -189,6 +174,8 @@ def check_rules(rules, rows, stamp):
             ("take", "止盈观察 ≥"),
         ]:
             level = r.get(key)
+            if market_phase(stamp.hour * 100 + stamp.minute) not in ("morning", "late", "wrap"):
+                continue
             if level and (price >= level if key == "take" else price <= level):
                 alert(
                     stamp.strftime("%Y%m%d") + r["code"] + key + str(level),
@@ -205,7 +192,7 @@ def scan():
     stamp = now()
     active = check_rules(rules, rows, stamp)
     put("watch", dict(at=stamp.isoformat(), quotes=active))
-    if len(active) < len(rules):
+    if len(active) < len(rules) and market_phase(stamp.hour*100+stamp.minute) in ("morning","late"):
         alert(
             day() + "stale" + stamp.strftime("%H"),
             "部分自选行情缺失或超时，相关价格提醒暂停",
@@ -215,7 +202,7 @@ def scan():
 def prune(dt):
     for root in [rec.SNAP_DIR, rec.RAW_DIR, forward.ROOT / "forward"]:
         for p in root.glob("????????"):
-            if p.is_symlink() or not p.name.isdigit() or p.name >= shift(dt, -30):
+            if p.is_symlink() or not p.name.isdigit() or p.name >= (datetime.strptime(dt, "%Y%m%d") - timedelta(days=30)).strftime("%Y%m%d"):
                 continue
             for f in p.iterdir():
                 if f.is_file() and f.name.endswith((".parquet", ".txt.gz")):
@@ -243,6 +230,8 @@ def watch_loop():
 def run():
     if datetime.now().astimezone().utcoffset() != now().utcoffset():
         raise RuntimeError("Set TZ=Asia/Shanghai")
+    import window_feed
+    threading.Thread(target=window_feed.rolling, daemon=True).start()
     threading.Thread(target=ranking.rolling, daemon=True).start()
     threading.Thread(target=watch_loop, daemon=True).start()
     while True:
@@ -251,14 +240,14 @@ def run():
             clock = now().strftime("%H%M%S")
             put("worker", now().isoformat())
             # Retry after a reboot or failed update. No sync during the auction.
-            closing = clock >= ("151000" if FREE or (MODE == "unified" and not os.getenv("DATAAPI_TOKEN")) else "180000")
+            closing = clock >= "151000"
             phase = (MODE + "-") + dt + ("close" if closing else "open")
             if (
-                ("073000" <= clock < "091200" or closing)
+                ("073000" <= clock < "091200" or "092600" <= clock < "150000" or closing)
                 and get("done") != phase
                 and time.time() > get("retry", 0)
             ):
-                put("retry", time.time() + 900)
+                put("retry", time.time() + 300)
                 if refresh(dt, closing):
                     put("done", phase)
                     prune(dt)
@@ -329,10 +318,10 @@ def run():
                 and clock[4:] >= "03"
                 and get(slot, {}).get("date") != dt
             ):
-                release = lite.MODELS if limited() else service.current()
+                release = lite.MODELS
                 rows, mood = forward.capture(
                     release,
-                    prior_file=lite.DIR / "prior" / (dt + ".parquet") if limited() else None,
+                    prior_file=lite.DIR / "prior" / (dt + ".parquet"),
                 )
                 if rows.empty and mood.empty:
                     raise ValueError("Missing mood")

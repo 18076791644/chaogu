@@ -19,14 +19,16 @@ const paths = [
   "M3 20V4m0 16h18M6 15l5-6 4 3 6-8",
   "M5 10a7 7 0 0 1 14 0v5l2 3H3l2-3zM10 21h4",
 ];
-const tabs = ["机会", "竞价", "盯盘", "消息"];
+paths.unshift("M3 4H21V20H3Z M3 9H21 M8 13H16 M8 16H13");
+paths[1] = "M20 8A9 9 0 1 1 16 4 M12 12L21 3 M16 12A4 4 0 1 1 12 8";
+const tabs = ["今日", "雷达", "竞价", "盯盘", "消息"];
 const labels = {
   ice: "冰点反转",
   crowd: "逆势抱团",
   relay: "强势接力",
   returning: "龙头回流",
 };
-let page = location.hash === "#events" ? 3 : 0,
+let page = location.hash === "#events" ? 4 : 0,
   state,
   slot = "",
   key = localStorage.dragon || "",
@@ -254,6 +256,9 @@ function detail(r) {
   );
 }
 function auction() {
+  return (state["0925"] ? ranked(state["0925"]) : empty("尚无 09:25 观察榜")) + auctionBody();
+}
+function auctionBody() {
   const a = state.auction;
   if (!a) return "<h1>集合竞价</h1>" + empty("等待交易日 09:15 开始录制。");
   const rounds = a.rounds,
@@ -286,7 +291,7 @@ function rules() {
     "<h1>价格盯盘</h1>" +
     card(
       line("我的提醒", btn("edit:", "＋ 新增")) +
-        "<p>交易时段约每 15 秒检查，买入、止损达到或低于设定价时提示，止盈达到或高于设定价提示。每种条件每个交易日每个价位提醒一次。</p>" +
+        "<p>交易时段约每 15 秒检查，10:10 至 14:30 只记录不通知，买入、止损达到或低于设定价时提示，止盈达到或高于设定价提示。每种条件每个交易日每个价位提醒一次。</p>" +
         (state.rules || [])
           .map((r) => {
             const q = state.watch?.quotes.find((i) => i.code === r.code);
@@ -334,8 +339,8 @@ function events() {
         "<br>任务心跳 · " +
         h(state.worker?.slice(0, 19)) +
         "</p>" +
-        "<p>完整数据 · " + h(state.full_status?.status || "待检查") +
-        (state.full_status?.table ? " · " + h(state.full_status.table) : "") +
+        "<p>实时来源 · 腾讯行情，付费更新已关闭" +
+
         "<br>盘前特征 · " + h(state.prepared || "未就绪") + " " +
         (state.prepared_kind === "full" ? "完整模型" : state.prepared_kind === "lite" ? "观察模型" : "") +
         "<br>09:25 和全天为观察排名，09:35 / 09:40 为模型排名。</p>" +
@@ -353,14 +358,14 @@ function events() {
   );
 }
 function render() {
-  $("#desk").hidden=false;
+  $("#desk").hidden=page===0;
   $("#clock").textContent = "沪深 · " + state.at.slice(11, 19);
   let stale =
     !state.worker ||
     (Date.parse(state.at) - Date.parse(state.worker) > 90000 &&
       Date.parse(state.at) - (Date.parse(state.auction?.at) || 0) > 90000);
   let issues = [
-    state.sync?.free
+    page !== 0 && state.sync?.free
       ? "观察榜 · 减持、解禁等风险未核全，模型买入提醒停用"
       : "",
     stale ? "云端任务未就绪或心跳中断" : "",
@@ -384,7 +389,7 @@ function render() {
     )
     .join("");
   main.innerHTML =
-    [board, auction, rules, events][page]() +
+    [windowToday, board, auction, rules, events][page]() +
     '<p class="muted">北京时间 · 研究观察 · 无下单权限</p>';
 }
 async function refresh() {
@@ -430,19 +435,24 @@ document.addEventListener("click", async (e) => {
   let [a, x] = b.dataset.a.split(":");
   try {
     if (a === "close") return modal.close();
+    if (a === "window") return windowInfo(x);
+    if (a === "history") return await windowHistory();
+    if (a === "snapshot") return await windowHistory(x.slice(0,8),x);
+    if (a === "lookup") return await windowHistory($("#historyDay").value.replaceAll("-",""));
     if (a === "page") {
       page = +x;
+      if (page === 1) {slot = state["0940"]?.date===state.date ? "0940" : state["0935"]?.date===state.date ? "0935" : "live";dragon = slot !== "live";}
       scrollTo(0, 0);
     }
     if (a === "slot") {
       slot = x;
-      dragon = false;
+      dragon = page===1 && ["0935","0940"].includes(x);
     }
     if (a === "dragon" || a === "normal") dragon = a === "dragon";
     if (a === "factor")
       return factor(
-        selected(),
-        selected().rows.find((r) => r.rank == x),
+        page===2 ? state["0925"] : selected(),
+        (page===2 ? state["0925"] : selected()).rows.find((r) => r.rank == x),
       );
     if (a === "row") return detail(selected().rows.find((r) => r.rank == x));
     if (a === "edit") return edit(x);

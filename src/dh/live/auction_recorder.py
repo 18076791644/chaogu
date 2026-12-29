@@ -114,7 +114,7 @@ def write_heartbeat(date: str, status: str, round_idx: int, total: int, rows: in
 
 
 def run_round(universe: list[str], date: str, label: str, args, executor=None) -> dict:
-    """抓一轮：腾讯为主，缺失的用新浪补齐；原始文本 + 解析结果都落盘。"""
+    """抓一轮：仅使用腾讯，缺失保留为缺失；原始文本 + 解析结果都落盘。"""
     import pandas as pd
 
     t0 = time.time()
@@ -125,13 +125,6 @@ def run_round(universe: list[str], date: str, label: str, args, executor=None) -
     raw_text = res["raw"]
     got = {r["ts_code"] for r in rows}
     missing = [c for c in universe if c not in got]
-    if missing:
-        res2 = quotes.fetch_quotes(
-            missing, source="sina", batch=200, workers=args.workers, executor=executor
-        )
-        rows += res2["rows"]
-        missing = sorted(set(universe) - {r["ts_code"] for r in rows})
-        raw_text += "\n===SINA_FALLBACK===\n" + res2["raw"]
 
     raw_dir = RAW_DIR / date
     raw_dir.mkdir(parents=True, exist_ok=True)
