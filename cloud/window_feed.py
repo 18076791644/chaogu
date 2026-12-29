@@ -1,5 +1,11 @@
 """Read-only market observations. A failed poll never overwrites a valid snapshot."""
 import json
+import zlib
+
+CHECKPOINTS = (935, 940, 955, 1000, 1005, 1015, 1415, 1430, 1445, 1450)
+SAMPLES = {t + j for t in CHECKPOINTS for j in (0, 2, 3)}
+FIELDS = ("ts_code", "name", "price", "open", "prev_close", "limit_up", "limit_down",
+          "source", "quote_time", "bid1", "ask1", "bid1_vol", "ask1_vol", "volume")
 import time
 import logging
 from state import now, put, db
@@ -14,11 +20,19 @@ def record(stamp, response, expected):
     result = windows.live(response["rows"], stamp, expected)
     key = stamp.strftime("%Y%m%d%H%M")
     result["id"] = key
+    raw = None
+    if int(key[-4:]) in SAMPLES:
+        full = dict(at=result["at"], expected=sorted(expected),
+                    rows=[{k:r.get(k) for k in FIELDS} for r in response["rows"]])
+        raw = zlib.compress(json.dumps(full, allow_nan=False, ensure_ascii=False).encode(), 3)
     # Only the first successful observation per minute is immutable.
     with db() as c:
         c.execute("create table if not exists windows(id text primary key, data text)")
-        c.execute("insert or ignore into windows values(?,?)",
+        inserted = c.execute("insert or ignore into windows values(?,?)",
                   (key, json.dumps(result, allow_nan=False, ensure_ascii=False)))
+        if inserted.rowcount and raw:
+            c.execute("create table if not exists window_inputs(id text primary key, payload blob not null)")
+            c.execute("insert into window_inputs values(?,?)", (key, raw))
         c.execute("delete from windows where id < ?", ((stamp-timedelta(days=90)).strftime("%Y%m%d%H%M"),))
         saved = json.loads(c.execute("select data from windows where id=?", (key,)).fetchone()[0])
     put("window_view", saved)
@@ -45,6 +59,8 @@ def poll(stamp, dt):
     if receipt.strftime("%Y%m%d%H%M") != stamp.strftime("%Y%m%d%H%M"):
         raise ValueError("crossed minute")
     record(receipt, response, expected)
+    from window_archive import observe
+    observe(dt, int(stamp.strftime("%H%M")))
 
 
 def rolling():

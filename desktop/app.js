@@ -470,7 +470,7 @@ async function watch(token) {
         })
         .join(""),
     ),
-    `<input class="search" id="addcode" placeholder="沪深主板六位代码">${btn("add", "添加自选", "accent")}`,
+    (shared?'<a class="chip" href="/#positions">云端持仓手记</a>':"")+ `<input class="search" id="addcode" placeholder="沪深主板六位代码">${btn("add", "添加自选", "accent")}`,
   );
 }
 
@@ -659,6 +659,7 @@ function trade(i) {
     chain = trades.filter((o) => o.code === t.code && o.entry === t.entry);
   popup(
     name(t.code) + " · " + h(t.code),
+    (t.reason ? '<div class="callout">入选依据　'+h(t.reason)+'</div>' : "") +
     '<div id="candles"></div><p>计划首试时间可能早于实际成交。明细按成交时间、股数和价格展示。</p>' +
       table(
         ["日期", "方向", "状态", "逐分钟成交", "盈亏"],

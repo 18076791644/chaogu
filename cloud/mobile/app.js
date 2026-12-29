@@ -21,14 +21,14 @@ const paths = [
 ];
 paths.unshift("M3 4H21V20H3Z M3 9H21 M8 13H16 M8 16H13");
 paths[1] = "M20 8A9 9 0 1 1 16 4 M12 12L21 3 M16 12A4 4 0 1 1 12 8";
-const tabs = ["今日", "雷达", "竞价", "盯盘", "消息"];
+const tabs = ["今日", "雷达", "竞价", "持仓", "复盘"];
 const labels = {
   ice: "冰点反转",
   crowd: "逆势抱团",
   relay: "强势接力",
   returning: "龙头回流",
 };
-let page = location.hash === "#events" ? 4 : 0,
+let page = location.hash === "#events" ? 4 : location.hash === "#positions" ? 3 : 0,
   state,
   slot = "",
   key = localStorage.dragon || "",
@@ -288,7 +288,7 @@ function auctionBody() {
 }
 function rules() {
   return (
-    "<h1>价格盯盘</h1>" +
+    "<h1>持仓与盯盘</h1>" + lotsCard() +
     card(
       line("我的提醒", btn("edit:", "＋ 新增")) +
         "<p>交易时段约每 15 秒检查，10:10 至 14:30 只记录不通知，买入、止损达到或低于设定价时提示，止盈达到或高于设定价提示。每种条件每个交易日每个价位提醒一次。</p>" +
@@ -322,7 +322,8 @@ function edit(code) {
 function events() {
   const s = state.sync;
   return (
-    "<h1>消息中心</h1>" +
+    "<h1>复盘与消息</h1>" +
+    card(line("历史买入拆解",btn("hold","打开"))+'<p>旧策略 · 129 笔模拟买入，99 笔未成交</p><a class="research" href="/desk/">打开完整研究工作台　›</a>') +
     card(
       (/DragonAndroid/.test(navigator.userAgent)
         ? "<h2>通知盯盘</h2><p>点顶部闹钟图标，允许通知后开启。每次最长 170 分钟，下午开盘前请再次开启。需保持 Tailscale 在线。</p>"
@@ -436,6 +437,8 @@ document.addEventListener("click", async (e) => {
   try {
     if (a === "close") return modal.close();
     if (a === "window") return windowInfo(x);
+    if (a === "lot") return lotEditor(x);
+    if (a === "hold") return await holdReview();
     if (a === "history") return await windowHistory();
     if (a === "snapshot") return await windowHistory(x.slice(0,8),x);
     if (a === "lookup") return await windowHistory($("#historyDay").value.replaceAll("-",""));
@@ -488,6 +491,7 @@ document.addEventListener("click", async (e) => {
 });
 document.addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (e.target.id === "lotForm") return;
   if (e.target.id === "login") {
     const value = e.target.querySelector("input").value.trim();
     if (/^[a-f0-9]{16}$/i.test(value)) return start(value.toUpperCase());

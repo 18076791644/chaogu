@@ -251,6 +251,9 @@ def run():
                 if refresh(dt, closing):
                     put("done", phase)
                     prune(dt)
+                    if closing:
+                        from window_archive import nightly
+                        threading.Thread(target=nightly, args=(dt,), daemon=True).start()
                 else:
                     alert(
                         phase + "data",

@@ -235,7 +235,15 @@ def dispatch(cmd, dt, strategy, condition):
                 raise ValueError("No account session")
             return records(df if not dt else df[df.day.eq(dt)])
 
-        return dict(summary=records(hit)[0], orders=table("orders"), nav=table("nav"))
+        orders = table("orders")
+        path = dest / "hold_trace.json"
+        if prefix == "hold_normal" and path.exists():
+            evidence = {(r["day"],r["code"]):r for r in json.loads(path.read_text("utf8"))}
+            for o in orders:
+                item = evidence.get((o["entry"],o["code"]))
+                if item:
+                    o["reason"] = " · ".join(item[k] for k in ("time","title","why"))
+        return dict(summary=records(hit)[0], orders=orders, nav=table("nav"))
     if cmd == "pulse_capture":
         if dt:
             raise ValueError("Use current clock")

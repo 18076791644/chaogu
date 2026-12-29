@@ -118,7 +118,7 @@ def panel(days, reg):
     return frame
 
 
-def forecast(df):
+def forecast(df, out=OUT):
     folds = []
     for month, test in df[df.decision >= "20250701"].groupby(df.decision.str[:6]):
         tr = df[(df.known.fillna("99999999") < month + "01") & df.target.notna()]
@@ -140,9 +140,9 @@ def forecast(df):
         folds.append(
             dict(month=month, last_label=tr.known.max(), n=len(tr), test=len(test))
         )
-    model.booster_.save_model(str(OUT / "exit_last_fold.txt"))
-    pd.DataFrame(folds).to_csv(OUT / "folds.csv", index=False)
-    df.to_parquet(OUT / "exit.parquet", index=False)
+    model.booster_.save_model(str(out / "exit_last_fold.txt"))
+    pd.DataFrame(folds).to_csv(out / "folds.csv", index=False)
+    df.to_parquet(out / "exit.parquet", index=False)
     test = df[df.score.notna()]
     print(
         "exit forecast",

@@ -68,7 +68,7 @@ def dataset():
     print(len(x), x.filled.mean(), x.net.describe())
 
 
-def walk(x):
+def walk(x, out_dir=OUT):
     if not (x.prev < x.dt).all():
         raise ValueError("future features")
     dates = sorted(x.dt.unique())
@@ -129,9 +129,9 @@ def walk(x):
                 sold=len(sold),
             )
         )
-    pd.DataFrame(audit).to_csv(OUT / "folds.csv", index=False)
+    pd.DataFrame(audit).to_csv(out_dir / "folds.csv", index=False)
     pred = pd.concat(parts)
-    pred.to_parquet(OUT / "pred.parquet", index=False)
+    pred.to_parquet(out_dir / "pred.parquet", index=False)
     return pred
 
 

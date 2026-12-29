@@ -124,8 +124,9 @@ def blended(x, weight=0.2):
     return (1 - weight) * x.score + weight * x.confirmation
 
 
-def plans(x):
-    raw = pd.read_csv(DERIVED_DIR / "leader_v12/growth_plan.csv", dtype={"dt": str})
+def plans(x, raw=None):
+    if raw is None:
+        raw = pd.read_csv(DERIVED_DIR / "leader_v12/growth_plan.csv", dtype={"dt": str})
     late = raw[raw.decision.eq(60)].merge(
         pd.read_parquet(risk.RISK_CHIPS), on=KEY, how="left", validate="1:1"
     )

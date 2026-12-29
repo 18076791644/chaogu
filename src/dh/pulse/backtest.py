@@ -250,6 +250,8 @@ def run_suite(dest, env, base, allocation, boards, events3, plans, more=None):
         "fast",
         "recovery",
     ):
+        if name not in plans:
+            continue
         for cap in (3, 4, 5, 7):
             pnl = test(name, cap=cap, mode=f"cap{cap}")
             if cap == 5:

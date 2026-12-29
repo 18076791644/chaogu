@@ -1,0 +1,7 @@
+period,streak,total,candidates,top2,threshold
+am,3,561,280,10,0
+am,5,89,44,1,0
+pm,3,561,14,0,0
+pm,5,89,3,0,0
+both,3,561,285,10,0
+both,5,89,44,1,0

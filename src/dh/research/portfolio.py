@@ -76,16 +76,23 @@ class Overlay:
         return min(0.35, w)
 
 
-def prepare():
+def prepare(picks=None, preds=None):
     OUT.mkdir(exist_ok=True)
     cal = calendar()
     days = [d for d in cal if d >= "20250701"]
     reg = sentiment(cal)
-    market, minutes, _ = load(cal)
-    t = pd.read_csv(PREV / "gain7_orders.csv", dtype={"day": str})
-    picks = t[t.side == "buy"].groupby("day").code.apply(list).to_dict()
-    z = pd.read_parquet(OLD / "exit.parquet").dropna(subset=["score"])
-    preds = {(r.ts_code, r.decision): r.score for r in z.itertuples()}
+    archived = picks is None
+    if archived:
+        market, minutes, _ = load(cal)
+        t = pd.read_csv(PREV / "gain7_orders.csv", dtype={"day": str})
+        picks = t[t.side == "buy"].groupby("day").code.apply(list).to_dict()
+    else:
+        from dh.research.execution_study import market_data
+        from dh.research.selection import OUT as selection_dir
+        market, minutes, _ = market_data(cal, picks, selection_dir / "minutes.parquet")
+    if preds is None:
+        z = pd.read_parquet(OLD / "exit.parquet").dropna(subset=["score"])
+        preds = {(r.ts_code, r.decision): r.score for r in z.itertuples()}
     with connect(3) as c:
         u = c.execute(
             f"""select trade_date,ts_code,industry,limit_times,first_time,fd_amount,float_mv
@@ -117,7 +124,8 @@ def prepare():
     board = leaders(u, cal)
     assert not board.duplicated(["ts_code", "trade_date"]).any()
     board = board[board.decision.isin(days)]
-    board.to_csv(OUT / "sectors.csv", index=False)
+    if archived:
+        board.to_csv(OUT / "sectors.csv", index=False)
     roles = {(r.ts_code, r.decision): r.role for r in board.itertuples()}
     base = Overlay(roles, dict(zip(reg.decision, reg.breadth)), {})
     return (

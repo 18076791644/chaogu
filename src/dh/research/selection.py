@@ -234,15 +234,16 @@ def refinements(z, frozen, x):
         }
 
 
-def relative(x, frozen):
-    from dh.research.four_models import train, PRIOR, selections
+def scored_entries(x, out, *, refit_all=False):
+    from dh.research.four_models import train, PRIOR
     from dh.research.walk_account import FEATURES as prior_cols
 
-    early = x[x.dt < "20260101"].copy()
+    early = x.copy() if refit_all else x[x.dt < "20260101"].copy()
     t = pd.read_parquet(PRIOR / "research_936.parquet").rename(
         columns={"buy_day": "dt"}
     )
-    t = t[t.dt < "20260101"].copy()
+    if not refit_all:
+        t = t[t.dt < "20260101"].copy()
     folds = []
     train(
         t,
@@ -251,7 +252,7 @@ def relative(x, frozen):
         "known",
         folds,
         start=START,
-        out=OUT,
+        out=out,
     )
     early = (
         early.drop(columns="prior_score")
@@ -259,9 +260,17 @@ def relative(x, frozen):
         .rename(columns={"p_label": "prior_score"})
     )
     for label, known in [("seal", "dt"), ("break", "dt"), ("premium", "next_day")]:
-        train(early, label, ENTRY, known, folds, start=START, out=OUT)
-    pd.DataFrame(folds).to_csv(OUT / "early_folds.csv", index=False)
+        train(early, label, ENTRY, known, folds, start=START, out=out)
+    pd.DataFrame(folds).to_csv(out / "early_folds.csv", index=False)
+    if refit_all:
+        return early[early.dt >= START].reset_index(drop=True)
     z = pd.concat([early[early.dt >= START], x[x.dt >= "20260101"]], ignore_index=True)
+    return z
+
+
+def relative(x, frozen):
+    from dh.research.four_models import selections
+    z = scored_entries(x, OUT)
     assert selections(z, START)["combined"] == frozen
     rank = z.groupby("dt").prior_score.rank(method="min", ascending=False, pct=True)
     ok = (

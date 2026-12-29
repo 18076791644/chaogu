@@ -20,6 +20,45 @@ class Checks(unittest.TestCase):
         self.client = api.app.test_client()
         self.auth = {"Authorization": "Bearer " + "x" * 48}
 
+    def test_archive_fit_and_replay(self):
+        import pandas as pd
+        import window_archive as archive
+        from dh.live.window_model import features
+        dates=pd.bdate_range("2025-01-01",periods=63).strftime("%Y%m%d").tolist()
+        codes=[f"60{i:04d}.SH" for i in range(50)]
+        x=pd.DataFrame(dict(ts_code=codes,trade_date=dates[-1],price=10.3,open=10.,
+                            prev_close=10.,limit_up=11.,p935=10.2,st=False))
+        f=features(x)
+        f["ts_code"]=codes
+        y=x[["ts_code","p935","limit_up","prev_close"]].assign(close=10.5,seal=[True]+[False]*49)
+        cal=pd.DataFrame(dict(cal_date=dates,is_open=1))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(archive,"ROOT",Path(tmp)), patch.object(
+            archive,"SLOTS",(935,)),patch.object(archive,"save_day"),patch.object(
+            archive,"frame",return_value=x),patch.object(archive.free_mode,"sessions",return_value=cal),patch.object(
+            archive.free_mode,"previous",return_value=(dates[-2],True)):
+            for d in dates[:-1]:
+                archive.free_mode.save(f,Path(tmp)/"935"/(d+".parquet"))
+                archive.free_mode.save(y,Path(tmp)/"labels"/(d+".parquet"))
+            archive.nightly(dates[-2])
+            self.assertTrue(state.get("window_training")["shadow"])
+            archive.observe(dates[-1],935)
+            saved=pd.read_parquet(Path(tmp)/"predictions"/(dates[-1]+"-935.parquet"))
+            pd.testing.assert_frame_equal(saved,archive.replay(dates[-1],935).reset_index(drop=True))
+
+    def test_lots(self):
+        data=dict(code="600743.SH",date="20260408",qty=100,cost=217,version=0)
+        def save(**kw):
+            return self.client.post("/api/lots",headers=self.auth,json=dict(data,**kw))
+        with patch("free_mode.previous",return_value=("20260407",True)),patch("api.day",return_value="20260408"):
+            self.assertEqual(save(date="20260409").status_code,400)
+            self.assertEqual(save(qty=-1).status_code,400)
+            self.assertEqual(save(code="600743.SZ").status_code,400)
+            book=save().json
+            self.assertEqual(save().status_code,409)
+            row=book["rows"][0]
+            self.assertEqual(save(id=row["id"],version=1,qty=50).json["rows"][0]["qty"],50)
+            self.assertEqual(save(id=row["id"],version=2,qty=0).json["rows"],[])
+
     def test_window_feed(self):
         from window_feed import record
         stamp=datetime(2026,12,29,14,30,5,tzinfo=CN)
@@ -29,6 +68,11 @@ class Checks(unittest.TestCase):
             record(stamp,dict(rows=[dict(row,**fields)],failed=0),[row["ts_code"]])
         feed()
         feed(price=10.2)
+        import zlib, json
+        with state.db() as c:
+            raw = c.execute("select payload from window_inputs where id='202612291430'").fetchone()
+            self.assertEqual(json.loads(zlib.decompress(raw[0]))["rows"][0]["price"],10.3)
+        self.assertEqual(self.client.get("/api/hold-trace").status_code,401)
         url="/api/windows?date=20261229&key=202612291430"
         self.assertEqual(self.client.get(url).status_code,401)
         item=self.client.get(url,headers=self.auth).json["snapshot"]

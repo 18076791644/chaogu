@@ -123,6 +123,17 @@ def android_alerts():
     return {"now": stamp, "events": rows[::-1]}
 
 
+@app.get("/api/hold-trace")
+def hold_trace():
+    root = HOME / "research" / "derived" / "pulse"
+    if not (root / "current").is_file():
+        abort(404)
+    version = (root / "current").read_text().strip()
+    if not version.isdigit():
+        abort(404)
+    return send_from_directory(root / version, "hold_trace.json")
+
+
 @app.get("/api/windows")
 def windows_history():
     from window_feed import history
@@ -131,6 +142,47 @@ def windows_history():
     if not re.fullmatch("[0-9]{8}", date) or (key and not re.fullmatch(date+"[0-9]{4}", key)):
         abort(400)
     return history(date, key)
+
+
+@app.post("/api/lots")
+def lots():
+    import json
+    from free_mode import previous
+    data = request.get_json()
+    if not isinstance(data, dict):
+        abort(400)
+    code, date, qty, cost = (data.get(k) for k in ("code","date","qty","cost"))
+    if (not isinstance(code,str) or not re.fullmatch(r"(60[0-9]{4}\.SH|00[0-9]{4}\.SZ)",code)
+            or not isinstance(date,str) or not re.fullmatch("[0-9]{8}",date) or date>day()
+            or type(qty)!=int or not 0<=qty<=100000000
+            or type(cost)!=int or not 0<cost<=10000000):
+        abort(400)
+    with db() as c:
+        c.execute("begin immediate")
+        row=c.execute("select v from kv where k='lots'").fetchone()
+        book=json.loads(row[0]) if row else {"version":0,"rows":[]}
+        if data.get("version")!=book["version"]:
+            abort(409)
+        uid=data.get("id")
+        if uid:
+            old=next((r for r in book["rows"] if r["id"]==uid),None)
+            if not old or (code,date,cost)!=(old["code"],old["date"],old["cost"]):
+                abort(400)
+            book["rows"].remove(old)
+        else:
+            if not qty or len(book["rows"])>=100:
+                abort(400)
+            try:
+                if not previous(date)[1]:
+                    abort(400)
+            except ValueError:
+                abort(400)
+            uid=secrets.token_hex(8)
+        if qty:
+            book["rows"].append(dict(id=uid,code=code,date=date,qty=qty,cost=cost))
+        book["version"]+=1
+        c.execute("insert or replace into kv values('lots',?)",(json.dumps(book),))
+    return book
 
 
 @app.get("/api/state")
@@ -144,6 +196,7 @@ def state():
         date=day(),
         at=now().isoformat(),
         events=events,
+        lots=get("lots",dict(version=0,rows=[])),
         public=get("public"),
         subscribed=bool(get("subscription")),
         **{
@@ -155,6 +208,7 @@ def state():
                 "sync",
                 "window_view",
                 "window_health",
+                "window_training",
                 "prepared_kind",
                 "prepared",
                 "auction",
