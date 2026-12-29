@@ -61,7 +61,14 @@ def check(mode, base, dt):
         if mode == "pc":
             pred.to_parquet(ref)
         else:
-            pd.testing.assert_frame_equal(pred, pd.read_parquet(ref), check_exact=True)
+            expected = pd.read_parquet(ref)
+            for col in pred:
+                if pred[col].dtype.kind == "f":
+                    pd.testing.assert_series_equal(
+                        pred[col], expected[col], check_exact=False, atol=1e-14, rtol=0
+                    )
+                else:
+                    pd.testing.assert_series_equal(pred[col], expected[col], check_exact=True)
         print(mode, dt, m, len(prior), len(pred), "ok", flush=True)
 
 

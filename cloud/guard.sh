@@ -3,7 +3,7 @@
 set -eu
 umask 077
 cd "$HOME/tiger"
-export DRAGON_HOME="$PWD/data/cloud" DRAGON_MODE=free TZ=Asia/Shanghai
+export DRAGON_HOME="$PWD/data/cloud" DRAGON_MODE=unified TZ=Asia/Shanghai
 export PYTHONPATH="$PWD/src:$PWD/cloud:$PWD/lib:$PWD/deps"
 export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 mkdir -p logs
@@ -13,6 +13,9 @@ fi
 for job in runner api; do
     (
         flock -n 9 || exit 0
+        if [ "$job" = runner ] && [ -s private/dataapi.token ]; then
+            export DATAAPI_TOKEN="$(cat private/dataapi.token)"
+        fi
         if [ "$job" = api ]; then
             export DRAGON_KEY="$(cat .access)" BIND=127.0.0.1 PORT=8787
         fi

@@ -109,7 +109,7 @@ def hazards(c, dt, prev):
     select ts_code,1 in_alert,0 recent_high_shock,0 unlock_14d_ratio,0 recent_reduce,0 block_min_disc from {src('stk_alert')}
     where start_date<='{prev}' and coalesce(end_date,'99999999')>='{dt}'
     union all select ts_code,0,1,0,0,0 from {src('stk_high_shock')} where trade_date in (select * from recent)
-    union all select ts_code,0,0,sum(float_ratio),0,0 from {src('share_float')}
+    union all select ts_code,0,0,sum(cast(float_ratio as decimal(24,10))),0,0 from {src('share_float')}
     where ann_date<='{prev}' and float_date between '{dt}' and strftime(strptime('{dt}','%Y%m%d')+interval 14 day,'%Y%m%d') group by 1
     union all select ts_code,0,0,0,1,0 from {src('stk_holdertrade')} where in_de='DE' and ann_date between (select min(trade_date) from days) and '{prev}'
     union all select ts_code,0,0,0,0,b.price/nullif(d.close,0)-1 from {src('block_trade')} b join {src('daily')} d using(ts_code,trade_date) where trade_date in (select * from recent))

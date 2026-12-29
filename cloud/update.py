@@ -184,6 +184,7 @@ def sync(dt, closing=False, client=None, deadline=None):
             "sync",
             dict(
                 ok=True,
+                free=False,
                 date=dt,
                 through=target,
                 at=now().isoformat(),

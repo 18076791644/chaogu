@@ -20,6 +20,54 @@ class Checks(unittest.TestCase):
         self.client = api.app.test_client()
         self.auth = {"Authorization": "Bearer " + "x" * 48}
 
+    def test_unified_daily_gate(self):
+        dt, prev = "20261229", "20261228"
+        frame = pd.DataFrame([dict(dt=dt, prev=prev)])
+        with patch("runner.MODE", "unified"), patch("runner.FREE", False), patch.object(
+            forward, "prepare", return_value=frame
+        ) as full, patch.object(lite, "prepare", return_value=frame) as fallback:
+            put("sync", dict(ok=True, free=False, through=prev))
+            prepare_day(dt, prev)
+            full.assert_called_once_with(dt)
+            self.assertTrue(prepared(dt))
+            put("sync", dict(ok=True, free=True, through=prev))
+            self.assertFalse(prepared(dt))
+            prepare_day(dt, prev)
+            fallback.assert_called_once_with(dt)
+            with self.assertRaises(ValueError):
+                prepare_day(dt, "20261225")
+            self.assertFalse(prepared(dt))
+
+    def test_no_token_does_not_call_provider(self):
+        with patch.dict(os.environ, DATAAPI_TOKEN=""), patch("runner.MODE", "unified"), patch(
+            "runner.sync"
+        ) as api_sync, patch.object(lite, "sync", return_value=True):
+            self.assertTrue(refresh("20261229", False))
+            api_sync.assert_not_called()
+            self.assertFalse(get("full_status")["ok"])
+
+    def test_android_alerts(self):
+        url = "/api/android-alerts"
+        self.assertEqual(self.client.get(url).status_code, 401)
+        with patch("state.time.time", return_value=time.time()-121):
+            alert("old", "expired")
+        alert("first", "one")
+        alert("second", "two")
+        rows = self.client.get(url, headers=self.auth).json["events"]
+        self.assertEqual([row[2] for row in rows], ["one", "two"])
+
+    def test_app_pair(self):
+        issue = lambda: self.client.post("/api/app-pair", json={}, headers=self.auth).json["code"]
+        use = lambda code: self.client.post("/pair", json={"code": code})
+        self.assertEqual(self.client.post("/api/app-pair", json={}).status_code, 401)
+        old, current = issue(), issue()
+        self.assertEqual(use(old).status_code, 401)
+        self.assertEqual(use(current).json["key"], os.environ["DRAGON_KEY"])
+        self.assertEqual(use(current).status_code, 401)
+        expired = issue()
+        with patch("api.time.time", return_value=time.time()+301):
+            self.assertEqual(use(expired).status_code, 401)
+
     def test_pending_login_is_stable(self):
         import pair
 

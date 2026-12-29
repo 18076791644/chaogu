@@ -1,6 +1,6 @@
 """Single-owner mobile API. Expose only through HTTPS."""
 
-from state import db, put, get, alert, day, now
+from state import HOME, db, put, get, alert, day, now
 from flask import Flask, request, abort, send_from_directory
 import secrets, os, re, time, hashlib
 from pathlib import Path
@@ -51,19 +51,42 @@ def headers(resp):
     return resp
 
 
+@app.get("/download/dragon.apk")
+def download():
+    return send_from_directory(
+        HOME / "releases", "dragon.apk", as_attachment=True,
+        mimetype="application/vnd.android.package-archive",
+    )
+
+
+@app.post("/api/app-pair")
+def app_pair():
+    short = secrets.token_hex(8).upper()
+    digest = hashlib.sha256(("android:" + short).encode()).hexdigest()
+    with db() as c:
+        c.execute("delete from kv where k like 'android-pair-%'")
+        c.execute("insert into kv values (?,?)",
+                  ("android-pair-" + digest, str(int(time.time()) + 300)))
+    return {"code": short}
+
+
 @app.post("/pair")
 def pair():
     if not request.is_json:
         abort(415)
     body = request.get_json()
     code = body.get("code") if isinstance(body, dict) else None
-    if not isinstance(code, str) or len(code) < 32:
+    prefix = "pair-"
+    if isinstance(code, str) and re.fullmatch("[A-F0-9]{16}", code):
+        prefix = "android-pair-"
+        code = "android:" + code
+    elif not isinstance(code, str) or len(code) < 32:
         abort(401)
     digest = hashlib.sha256(code.encode()).hexdigest()
     with db() as c:
         deleted = c.execute(
             "delete from kv where k=? and cast(v as integer)>?",
-            ("pair-" + digest, int(time.time())),
+            (prefix + digest, int(time.time())),
         )
         if deleted.rowcount != 1:
             abort(401)
@@ -87,6 +110,17 @@ def static_file(name="index.html"):
     return send_from_directory(ROOT, name)
 
 
+@app.get("/api/android-alerts")
+def android_alerts():
+    stamp = int(time.time())
+    with db() as c:
+        rows = c.execute(
+            "select rowid,stamp,message from alerts where stamp between ? and ? "
+            "order by rowid desc limit 80", (stamp - 120, stamp)
+        ).fetchall()
+    return {"now": stamp, "events": rows[::-1]}
+
+
 @app.get("/api/state")
 def state():
     with db() as c:
@@ -106,6 +140,9 @@ def state():
                 "watch",
                 "worker",
                 "sync",
+                "full_status",
+                "prepared_kind",
+                "prepared",
                 "auction",
                 "0925",
                 "live",

@@ -59,6 +59,7 @@ async function api(path, body) {
   return res.json();
 }
 function logout() {
+  document.title = "猎龙台登录";
   $("#desk").hidden=true;
   localStorage.removeItem("dragon");
   key = "";
@@ -66,7 +67,7 @@ function logout() {
   modal.close();
   $("nav").innerHTML = "";
   $("#notice").innerHTML = "";
-  main.innerHTML = `<article class="login"><img src="/icon.svg" alt=""><h1>连接你的猎龙台</h1><p>输入私人云端访问密钥。密钥保存在此设备，请使用个人手机。</p><form id="login"><input aria-label="访问密钥" type="password" required autocomplete="current-password" placeholder="访问密钥"><button class="primary">进入工作台</button></form></article>`;
+  main.innerHTML = `<article class="login"><img src="/icon.svg" alt=""><h1>连接你的猎龙台</h1><p>输入访问密钥，或在已登录的网页中点「消息 → 配对安卓 App」，输入一次性配对码。密钥保存在此设备，请使用个人手机。</p><form id="login"><input aria-label="访问密钥" type="password" required autocomplete="current-password" placeholder="配对码或访问密钥"><button class="primary">进入工作台</button></form></article>`;
 }
 function selected() {
   if (slot) return state[slot];
@@ -318,12 +319,14 @@ function events() {
   return (
     "<h1>消息中心</h1>" +
     card(
-      line(
+      (/DragonAndroid/.test(navigator.userAgent)
+        ? "<h2>通知盯盘</h2><p>点顶部闹钟图标，允许通知后开启。每次最长 170 分钟，下午开盘前请再次开启。需保持 Tailscale 在线。</p>"
+        : line(
         "锁屏通知",
         btn("push", state.subscribed ? "重新绑定并测试" : "开启并测试"),
       ) +
         "<p>仅绑定一台手机。请先将网页加入主屏幕，在独立窗口授权通知。已提交不代表手机已收到。</p>" +
-        (state.subscribed ? btn("unpush", "解除绑定") : "") +
+        (state.subscribed ? btn("unpush", "解除绑定") : "")) +
         "<p>同步 · " +
         h(s?.status || "等待中") +
         " " +
@@ -331,7 +334,12 @@ function events() {
         "<br>任务心跳 · " +
         h(state.worker?.slice(0, 19)) +
         "</p>" +
-        btn("logout", "退出登录"),
+        "<p>完整数据 · " + h(state.full_status?.status || "待检查") +
+        (state.full_status?.table ? " · " + h(state.full_status.table) : "") +
+        "<br>盘前特征 · " + h(state.prepared || "未就绪") + " " +
+        (state.prepared_kind === "full" ? "完整模型" : state.prepared_kind === "lite" ? "观察模型" : "") +
+        "<br>09:25 和全天为观察排名，09:35 / 09:40 为模型排名。</p>" +
+        btn("app-pair", "配对安卓 App", "primary") + btn("logout", "退出登录"),
     ) +
     card(
       "<h2>最近记录</h2>" +
@@ -353,7 +361,7 @@ function render() {
       Date.parse(state.at) - (Date.parse(state.auction?.at) || 0) > 90000);
   let issues = [
     state.sync?.free
-      ? "免费观察版 · 减持、解禁等风险未核全，模型买入提醒停用"
+      ? "观察榜 · 减持、解禁等风险未核全，模型买入提醒停用"
       : "",
     stale ? "云端任务未就绪或心跳中断" : "",
     !state.sync?.ok
@@ -388,6 +396,7 @@ async function refresh() {
       next = await api("state");
     if (!key) return;
     state = next;
+    document.title = "猎龙台";
     localStorage.dragon = key;
     if (!previous || previous.date !== next.date) slot = "";
     render();
@@ -453,6 +462,10 @@ document.addEventListener("click", async (e) => {
       await api("push", {});
       return refresh();
     }
+    if (a === "app-pair") {
+      const result = await api("app-pair", {});
+      return popup("安卓配对", "<p>在自己的猎龙台 App 登录页输入以下配对码。仅限一次，5 分钟有效，请勿转发。</p><h2>" + h(result.code) + "</h2>");
+    }
     if (a === "logout") {
       if (state.subscribed && confirm("同时解除锁屏通知绑定？"))
         await api("push", {});
@@ -466,7 +479,9 @@ document.addEventListener("click", async (e) => {
 document.addEventListener("submit", async (e) => {
   e.preventDefault();
   if (e.target.id === "login") {
-    key = e.target.querySelector("input").value.trim();
+    const value = e.target.querySelector("input").value.trim();
+    if (/^[a-f0-9]{16}$/i.test(value)) return start(value.toUpperCase());
+    key = value;
     return refresh();
   }
   const c = $("#code").value,
@@ -494,9 +509,9 @@ $("#refresh").onclick = refresh;
 setInterval(() => {
   if (key && !document.hidden && !modal.open) refresh();
 }, 10000);
-async function start() {
-  if (location.hash.startsWith("#pair=")) {
-    const code = location.hash.slice(6);
+async function start(short) {
+  if (short || location.hash.startsWith("#pair=")) {
+    const code = short || location.hash.slice(6);
     history.replaceState(null, "", location.pathname);
     try {
       const res = await fetch("/pair", {
@@ -507,7 +522,7 @@ async function start() {
       if (!res.ok) throw Error();
       key = (await res.json()).key;
     } catch {
-      toast("配对码失效，请在电脑上重新生成");
+      toast("配对码失效，请重新生成");
     }
   }
   await refresh();

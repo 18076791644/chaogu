@@ -121,7 +121,10 @@ def build(prior, quotes_df, stamp, auction=None, replay=False):
 
 
 def snapshot(dt, opening):
-    prior = pd.read_parquet(lite.DIR / "prior" / (dt + ".parquet"))
+    is_lite = get("sync", {}).get("free", True)
+    path = (lite.DIR / "prior" / (dt + ".parquet") if is_lite
+            else forward.ROOT / "forward" / dt / "prior.parquet")
+    prior = pd.read_parquet(path)
     auc = None
     if opening:
         with forward.connect(2) as c:
@@ -144,11 +147,15 @@ def rolling():
             h = stamp.strftime("%H%M%S")
             if "093005" <= h <= "113000" or "130005" <= h <= "150000":
                 sync = get("sync", {})
-                prev, opened = lite.previous(dt)
+                if sync.get("free"):
+                    prev, opened = lite.previous(dt)
+                else:
+                    from update import previous, read
+                    prev, opened = previous(read("trade_cal"), dt)
                 if (
                     opened
                     and sync.get("ok")
-                    and sync.get("free")
+                    and get("prepared_kind") == ("lite" if sync.get("free") else "full")
                     and sync.get("through") == prev
                     and get("prepared") == dt
                 ):

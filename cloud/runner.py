@@ -15,21 +15,48 @@ from update import sync, read, previous, shift
 import free_mode as lite
 import ranking
 
-FREE = os.getenv("DRAGON_MODE", "free") == "free"
+MODE = os.getenv("DRAGON_MODE", "unified")
+if MODE not in {"unified", "free", "full"}:
+    raise ValueError("Unknown DRAGON_MODE")
+FREE = MODE == "free"
+
+
+def limited():
+    return FREE or (MODE == "unified" and get("sync", {}).get("free", True))
+
+
+def prepared(dt):
+    return get("prepared") == dt and get("prepared_kind") == ("lite" if limited() else "full")
+
+
+def prepare_day(dt, prev):
+    is_lite = limited()
+    put("prepared", None)
+    frame = lite.prepare(dt) if is_lite else forward.prepare(dt)
+    if not frame.prev.eq(prev).all() or not frame.dt.eq(dt).all():
+        raise ValueError("Wrong prior session")
+    put("prepared_kind", "lite" if is_lite else "full")
+    put("prepared", dt)
+
 
 
 def session(dt):
-    return lite.previous(dt) if FREE else previous(read("trade_cal"), dt)
+    return lite.previous(dt) if limited() else previous(read("trade_cal"), dt)
 
 
 def refresh(dt, closing):
     if FREE:
         return lite.sync(dt, closing)
-    return sync(
-        dt,
-        closing,
-        deadline=None if closing else now().replace(hour=9, minute=12, second=0),
-    )
+    if MODE == "full" or os.environ.get("DATAAPI_TOKEN", "").strip():
+        if sync(dt, closing, deadline=None if closing else now().replace(hour=9, minute=12, second=0)):
+            put("full_status", get("sync"))
+            return True
+        put("full_status", get("sync"))
+        if MODE == "full":
+            return False
+    else:
+        put("full_status", dict(ok=False, date=dt, status="完整日增量未授权"))
+    return lite.sync(dt, closing)
 
 
 def records(df):
@@ -46,7 +73,7 @@ def observe(rows):
 def publish(dt, slot, rows, mood, release, complete):
     source = mood.iloc[0].auction_source
     allowed = (
-        not FREE and complete and source != "missing" and mood.iloc[0].coverage >= 0.9
+        not limited() and release != lite.MODELS and complete and source != "missing" and mood.iloc[0].coverage >= 0.9
     )
     ideas = observe(rows) if allowed else []
     view = service.view(rows, mood)
@@ -65,7 +92,7 @@ def publish(dt, slot, rows, mood, release, complete):
         complete=bool(allowed),
     )
     put(slot, result)
-    if FREE:
+    if limited() or release == lite.MODELS:
         alert(dt + slot + "lite", slot + " 免费观察榜已更新，风控不完整，买入提醒停用")
     elif not allowed:
         alert(dt + slot + "gap", slot + " 竞价不完整或覆盖不足，已暂停买入观察提醒")
@@ -84,7 +111,7 @@ def auction(dt):
     if report.get("date") != dt:
         report = dict(date=dt, total=len(schedule), rounds={}, leaders=[])
     put("auction", report)
-    universe = lite.universe(dt) if FREE else load_mainboard_universe()
+    universe = lite.universe(dt) if limited() else load_mainboard_universe()
     args = SimpleNamespace(batch=100, workers=16)
     with ThreadPoolExecutor(max_workers=args.workers) as ex:
         for target in schedule:
@@ -216,8 +243,7 @@ def watch_loop():
 def run():
     if datetime.now().astimezone().utcoffset() != now().utcoffset():
         raise RuntimeError("Set TZ=Asia/Shanghai")
-    if FREE:
-        threading.Thread(target=ranking.rolling, daemon=True).start()
+    threading.Thread(target=ranking.rolling, daemon=True).start()
     threading.Thread(target=watch_loop, daemon=True).start()
     while True:
         try:
@@ -225,8 +251,8 @@ def run():
             clock = now().strftime("%H%M%S")
             put("worker", now().isoformat())
             # Retry after a reboot or failed update. No sync during the auction.
-            closing = clock >= ("151000" if FREE else "180000")
-            phase = ("lite-" if FREE else "") + dt + ("close" if closing else "open")
+            closing = clock >= ("151000" if FREE or (MODE == "unified" and not os.getenv("DATAAPI_TOKEN")) else "180000")
+            phase = (MODE + "-") + dt + ("close" if closing else "open")
             if (
                 ("073000" <= clock < "091200" or closing)
                 and get("done") != phase
@@ -255,22 +281,22 @@ def run():
             status = get("sync", {})
             ready = (
                 status.get("ok")
-                and bool(status.get("free")) == FREE
+                and bool(status.get("free")) == limited()
                 and status.get("through") == prev
                 and time.time() > get("prepare_retry", 0)
             )
             if (
                 ready
-                and get("prepared") != dt
-                and (FREE or clock < "094100")
+                and not prepared(dt)
+                and clock < "150000"
                 and not "091445" <= clock <= "092506"
             ):
                 try:
-                    lite.prepare(dt) if FREE else forward.prepare(dt)
-                    put("prepared", dt)
+                    prepare_day(dt, prev)
                 except Exception:
                     put("prepare_retry", time.time() + 60)
                     raise
+            ready = ready and prepared(dt)
             if "091445" <= clock <= "092506":
                 auction(dt)
                 time.sleep(1)
@@ -284,8 +310,7 @@ def run():
             if not ready and clock >= "091200":
                 alert(dt + "data", "盘前数据未就绪，今日选股暂停")
             if (
-                FREE
-                and ready
+                ready
                 and "092507" <= clock < "092555"
                 and get("0925", {}).get("date") != dt
             ):
@@ -293,7 +318,7 @@ def run():
                     put("auction_retry", time.time() + 9)
                     ranking.snapshot(dt, True)
                     alert(dt + "opening", "09:25 竞价观察榜已更新")
-            if FREE and clock >= "092600" and get("0925", {}).get("date") != dt:
+            if clock >= "092600" and get("0925", {}).get("date") != dt:
                 alert(
                     dt + "opening_gap", "09:25 缺少完整行情或竞价特征，未发布当日排名"
                 )
@@ -304,10 +329,10 @@ def run():
                 and clock[4:] >= "03"
                 and get(slot, {}).get("date") != dt
             ):
-                release = lite.MODELS if FREE else service.current()
+                release = lite.MODELS if limited() else service.current()
                 rows, mood = forward.capture(
                     release,
-                    prior_file=lite.DIR / "prior" / (dt + ".parquet") if FREE else None,
+                    prior_file=lite.DIR / "prior" / (dt + ".parquet") if limited() else None,
                 )
                 if rows.empty and mood.empty:
                     raise ValueError("Missing mood")

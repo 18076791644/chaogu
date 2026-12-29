@@ -57,14 +57,10 @@ def capture(orders, starts):
     }
 
 
-def compare(dest):
+def inputs(dest):
     env, base, b, _ = v8.pf.prepare()
     days = env[0]
-    ix = {d: i for i, d in enumerate(days)}
     boards, events3 = events(days)
-    starts = {}
-    for code, d in events3:
-        starts.setdefault(code, []).append(d)
     original = pd.read_csv(
         integrated.OUT / "breadth20_plan.csv", dtype={"dt": str}
     ).assign(pulse=False)
@@ -130,8 +126,21 @@ def compare(dest):
         portion=0.20,
         moving=v8.stops(),
     )
+    return env, base, allocation, boards, events3, plans, more
+
+
+def compare(dest):
+    run_suite(dest, *inputs(dest))
+
+
+def run_suite(dest, env, base, allocation, boards, events3, plans, more=None):
+    days = env[0]
+    ix = {d: i for i, d in enumerate(days)}
+    starts = {}
+    for code, d in events3:
+        starts.setdefault(code, []).append(d)
     result = []
-    extended = False
+    extended = more is None
 
     def test(name, cap=5, weight=0.1, mode="normal", delay=0, omit=(), label=None):
         nonlocal extended
@@ -190,7 +199,7 @@ def compare(dest):
                 )
                 break
             except ValueError as exc:
-                if extended or "extend minute cache" not in str(exc):
+                if more is None or extended or "extend minute cache" not in str(exc):
                     raise
                 windows = [
                     (code, days[j])
