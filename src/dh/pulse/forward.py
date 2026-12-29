@@ -164,6 +164,7 @@ def capture(dest, *, prior_file=None):
     mood["auction_source"] = source
     mood["build"] = dest.name
     mood["compute_ms"] = millis
+    folder.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=folder) as tmp:
         for kind, df in [("quotes", q), ("mood", mood), ("watch", rows)]:
             p = Path(tmp) / f"{key}_{kind}.parquet"

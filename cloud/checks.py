@@ -23,7 +23,10 @@ class Checks(unittest.TestCase):
     def test_pending_login_is_stable(self):
         import pair
 
-        pending = {"BackendState": "NeedsLogin", "AuthURL": "https://example.invalid/pending"}
+        pending = {
+            "BackendState": "NeedsLogin",
+            "AuthURL": "https://example.invalid/pending",
+        }
         with patch.object(pair, "root") as folder, patch.object(
             pair, "status", return_value=pending
         ), patch.object(pair.subprocess, "run") as run:
@@ -109,6 +112,38 @@ class Checks(unittest.TestCase):
         self.assertEqual(live["slot"], "live")
         self.assertEqual(len(live["rows"]), 30)
         self.assertAlmostEqual(live["rows"][0]["gain"], 0.06)
+
+    def test_free_capture_first_write(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prior = root / "free.parquet"
+            pd.DataFrame({"ts_code": ["600000.SH"]}).to_parquet(prior)
+            for minute in (35, 40):
+                with patch.object(forward, "ROOT", root), patch.object(
+                    forward, "datetime"
+                ) as clock, patch.object(
+                    forward, "morning", return_value=(pd.DataFrame(), "retail_proxy")
+                ), patch.object(
+                    quotes, "fetch_quotes", return_value={"rows": []}
+                ), patch.object(
+                    forward.monitor, "fresh", return_value=pd.DataFrame({"px": [10.0]})
+                ), patch.object(
+                    forward,
+                    "score",
+                    return_value=(
+                        pd.DataFrame({"rank": [1]}),
+                        pd.DataFrame({"coverage": [1.0]}),
+                    ),
+                ):
+                    clock.now.return_value = datetime(
+                        2026, 12, 29, 9, minute, 5, tzinfo=CN
+                    )
+                    _, mood = forward.capture(root, prior_file=prior)
+                    self.assertTrue(mood.free.iloc[0])
+                    files = (root / "forward" / "20261229").glob(
+                        f"09{minute}*_*.parquet"
+                    )
+                    self.assertEqual(len(list(files)), 3)
 
     def test_access(self):
         self.assertEqual(self.client.get("/api/state").status_code, 401)
