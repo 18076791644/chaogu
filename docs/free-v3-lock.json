@@ -1,0 +1,22 @@
+{
+  "cut": "20251231",
+  "ids": {
+    "Free_Max": "D116",
+    "Free_Balanced": "D000"
+  },
+  "configs": {
+    "Free_Max": [
+      "chips",
+      true,
+      true,
+      "trap"
+    ],
+    "Free_Balanced": [
+      "original",
+      false,
+      false,
+      "none"
+    ]
+  },
+  "selection": "37887a35276325330c599d0f6f801742e0339d472177e360a9840d934e49d676"
+}
