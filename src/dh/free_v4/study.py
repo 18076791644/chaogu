@@ -106,6 +106,8 @@ def main(root, phase):
         modes = [record["winner"]]
     train(root, phase, modes)
     configs = {k: (k, False, True, "trap") for k in modes + ["off", "original"]}
+    if not dev:
+        configs["challenger"] = configs.pop(modes[0])
     result = run(root / phase, configs, dev)
     if dev:
         with lock.open("x") as f:

@@ -9,7 +9,9 @@ from dh.research import four_models as fm
 from dh.research.portfolio import leaders
 
 R = Path("../audit_free")
-D = R / "leg1_r1/paid"
+import sys
+
+D = R / ("leg1_r1/hybrid" if "hybrid" in sys.argv else "leg1_r1/paid")
 F = R / "autopsy/full"
 S = R / "bridge/state"
 K = ["ts_code", "dt"]
@@ -54,12 +56,12 @@ def data():
     return x
 
 
-def train():
+def train(hybrid=False):
     D.mkdir()
     x = data()
     ref = pd.read_parquet(F / "scored.parquet").set_index(K)
     logs = []
-    for name, drop in dict(
+    experiments = dict(
         full=[],
         time=["first_time_min"],
         opens=["open_times"],
@@ -75,7 +77,45 @@ def train():
             "chip_conc",
             "auc_ratio",
         ],
-    ).items():
+    )
+    if hybrid:
+        proxy = pd.read_parquet(R / "leg1_r1/validation/path.parquet")
+        costs = pd.read_parquet(R / "route_b/chips.parquet").rename(
+            columns={"dt": "prev"}
+        )
+        x = x.merge(CAL[["dt", "prev"]], on="dt", validate="m:1")
+        for table in [proxy, costs]:
+            x = x.merge(table, on=["ts_code", "prev"], how="left", validate="m:1")
+        original = x.copy()
+        swaps = dict(
+            minute_time={"first_time_min": "first_touch"},
+            minute_opens={"open_times": "reopen"},
+            minute_both={"first_time_min": "first_touch", "open_times": "reopen"},
+            minute_full={
+                "first_time_min": "first_touch",
+                "open_times": "reopen",
+                "fd_ratio": "locked_share",
+            },
+            self_chips={
+                "winner_rate": "free_winner_rate",
+                "chip_conc": "free_chip_conc",
+            },
+        )
+        swaps["six_proxy"] = {
+            **swaps["minute_full"],
+            **swaps["self_chips"],
+            "auc_ratio": "opening_share",
+        }
+        swaps["no_static_minute"] = swaps["minute_both"]
+        experiments = {
+            name: (["auc_ratio"] if name == "no_static_minute" else [])
+            for name in swaps
+        }
+    for name, drop in experiments.items():
+        if hybrid:
+            x = original.copy()
+            for col, proxy_col in swaps[name].items():
+                x[col] = x[proxy_col]
         folder = D / name
         folder.mkdir()
         folds = []
@@ -131,7 +171,7 @@ if __name__ == "__main__":
     import sys
 
     if "train" in sys.argv:
-        train()
+        train("hybrid" in sys.argv)
 
 
 def replay():
