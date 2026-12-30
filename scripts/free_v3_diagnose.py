@@ -9,9 +9,11 @@ with duckdb.connect() as c:
     z = c.execute(
         """
     with days as (select dt,prev,row_number() over(order by dt) i from '../audit_free/bridge/state/cal.parquet'),
-    r as (select *,close=up_limit u from '../audit_free/bridge/state/raw.parquet' join days using(dt)),
+    r as (select *,close=up_limit u, row_number() over(partition by ts_code order by dt) age from '../audit_free/bridge/state/raw.parquet' join days using(dt)),
     h as (select ts_code,dt,units,close,
     sum(u::int) over w regular,
+    sum((u and not is_st and age>5)::int) over(partition by ts_code order by i range between 60 preceding and 1 preceding) listed,
+    sum((u and not is_st and close/pre_close>=1.095)::int) over(partition by ts_code order by i range between 60 preceding and 1 preceding) normal10,
 sum((u and not is_st)::int) over(partition by ts_code order by i range between 60 preceding and 1 preceding) market_clean,
 sum((u and not is_st and dt>='20250101')::int) over(partition by ts_code order by i range between 60 preceding and 1 preceding) jan,
 sum((u and not is_st)::int) over(partition by ts_code order by i range between 59 preceding and 1 preceding) shorter,
@@ -29,6 +31,14 @@ sum((u and not is_st)::int) over(partition by ts_code order by i range between 5
 rows = []
 for name, x, y in [
     ("mv", z.mv, z.mv2),
+    ("old_cap_integer_shares", z.mv, (z.mv / z.close).round() * z.close),
+    ("raw_cap_integer_shares", z.mv2, (z.mv2 / z.close).round() * z.close),
+    ("cap_diff_gt_10000", (z.mv - z.mv2).abs().gt(10000).astype(int), 0),
+    (
+        "turn_proxy",
+        z.tr,
+        (100 * z.units * z.close / ((z.mv2 / 1e6).round() * 1e6)).round(2),
+    ),
     ("mv_yuan", z.mv, z.mv2.round()),
     ("turn", z.tr, z.tr2),
     ("turn_2", z.tr, z.tr2.round(2)),
@@ -42,6 +52,8 @@ for name, x, y in [
             "regular",
             "nost",
             "market_clean",
+            "listed",
+            "normal10",
             "jan",
             "shorter",
             "large",

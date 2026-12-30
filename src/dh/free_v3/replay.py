@@ -154,6 +154,21 @@ def digest(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
+def locked(root):
+    record = json.loads((root / "lock.json").read_text())
+    table = root / "dev/selection.csv"
+    if record["cut"] != DEV or record["selection"] != digest(table):
+        raise ValueError("development selection changed")
+    normal = pd.read_csv(table)
+    stress = normal.assign(ret=normal.stress, dd=normal.stress_dd, case="stress")
+    _, winners = choose(pd.concat([normal, stress]))
+    candidates = {f"D{i:03}": list(cfg) for i, cfg in enumerate(grid())}
+    expected = {key: candidates[value] for key, value in winners.items()}
+    if winners != record["ids"] or expected != record["configs"]:
+        raise ValueError("winner mismatch")
+    return expected
+
+
 def main(root, phase):
     dev = root / "dev"
     lock = root / "lock.json"
@@ -173,9 +188,7 @@ def main(root, phase):
             json.dump(record, f, indent=2)
         print(record)
     elif phase == "validate":
-        record = json.loads(lock.read_text())
-        assert record["selection"] == digest(dev / "selection.csv")
-        configs = dict(record["configs"], Only23=CONTROL)
+        configs = dict(locked(root), Only23=CONTROL)
         dest = root / "validation"
         dest.mkdir()
         train(dest, END, [c[0] for c in configs.values()])
