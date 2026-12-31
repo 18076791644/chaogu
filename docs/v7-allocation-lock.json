@@ -1,0 +1,36 @@
+{
+  "versions": [
+    "V7A",
+    "V7B",
+    "V7C",
+    "V7D",
+    "V7E",
+    "V7F"
+  ],
+  "cut": "20251231",
+  "rules": [
+    "V6",
+    "swap",
+    "release",
+    "cash",
+    "strict",
+    "second",
+    "dual",
+    "dual_second",
+    "dual_reserve",
+    "flat20",
+    "flat30",
+    "small1",
+    "small2",
+    "small3",
+    "large3",
+    "brake",
+    "no1",
+    "no2",
+    "no3"
+  ],
+  "source": "9e674f589188459d2cedfa4c2044ae0e55ef463d87cbeaafedefeb187efae20a",
+  "dev": "26f40d160ded54ea1986877630e8c9eef638a5aa63088c7da1c3643a14dfb37a",
+  "v7": "2bf2846e1c4141f28b463a6a94cf6f24056176e2fa4b573871f68465fced0b43",
+  "v8": "b82d57b23d0054e198a0c909db6a916588b4a625af4ad74ad18475e2f839c01e"
+}
