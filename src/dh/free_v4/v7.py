@@ -236,7 +236,10 @@ def audit(dest, end):
                 omit=own if case == "omit5" else common if case == "same5" else (),
                 **args,
             )
-            assert not info["stale"] and t.held.max() < 15
+            # Preserve unpriced holdings at their last mark and flag affected scenarios.
+            assert info["stale"] == v.stale.sum() and t.held.max() < 15
+            if info["stale"]:
+                print(name, case, "missing marks", info["stale"], flush=True)
             if case == "normal":
                 own = largest(t)
                 if name == "V6":
