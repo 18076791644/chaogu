@@ -1,0 +1,10 @@
+{
+  "cut": "20251231",
+  "picks": [
+    "touch_break",
+    "mix"
+  ],
+  "script": "b87af345d49394c467cd9243a4df7596edbf28439b4a9c31bd6b5994fa500ac8",
+  "audit": "fc619b05e7f86d0d01701290e5f5a02132a25e6bbc642062c6e922e0cb620bc5",
+  "folds": "7609882bc5708ee4b628a6c091c1a7da2e2b3a7153537c4faf10b2dfdc3f71e6"
+}
