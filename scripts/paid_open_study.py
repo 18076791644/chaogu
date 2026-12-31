@@ -304,7 +304,7 @@ def run(test):
         baseline = pd.read_csv(V2 / "accept/audit.csv")
         for r in a[a.arm == "A"].itertuples():
             v = baseline[
-                (baseline.start == r.start)
+                (baseline.start == int(r.start))
                 & (baseline.order == r.order)
                 & (baseline.stress == r.stress)
             ].ret.item()
