@@ -16,6 +16,13 @@ class Policy:
     adverse: bool = False
 
 
+@dataclass(frozen=True)
+class WindowRules:
+    release_rejections: bool = False
+    reserve_cash: bool = False
+    late_reserve: float = 0.0
+
+
 def match(bars, first, qty, limit, buy, policy, scale=100):
     """Parent order at fixed limit. Only use full bars on the executable side.
     Buy in lots. Aggregate same-side fills before charging the minimum commission.
@@ -82,6 +89,7 @@ def replay(
     entry_times=None,
     exit_clock=None,
     independent=frozenset(),
+    window_rules=None,
 ):
     cash = peak = capital
     nav, ledger, book = [], [], {}
@@ -210,11 +218,25 @@ def replay(
             orders.append(target)
         if entry_times:
             orders.sort(key=lambda code: entry_times.get((code, d), 35))
+        pending_slots = 0
+        committed = 0.0
+        rules = window_rules or WindowRules()
+        current = None
         for code in orders:
             fund = code in funds
             scale = 1000 if fund else 100
             k = code, d
             observed = entry_times.get(k, 35) if entry_times else 35
+            if current is not None and observed != current:
+                # Separate decision windows must not overlap open orders.
+                if rules.reserve_cash or rules.release_rejections:
+                    if observed < current + policy.delay + 5:
+                        raise ValueError("overlapping order windows")
+                    slots += pending_slots
+                    pending_slots = 0
+                    committed = 0.0
+            current = observed
+            reserve = rules.late_reserve if observed == 35 else 0.0
             log = dict(day=d, code=code, side="buy", entry=d, first=observed + 1)
             ledger.append(log)
             if not fund and filter_on and risk.get(d, True) and k not in independent:
@@ -223,7 +245,11 @@ def replay(
             if code in held or code in book or slots <= 0:
                 log.update(status="held_or_full")
                 continue
-            slots -= 1
+            if reserve and slots <= 1:
+                log.update(status="reserved_slot")
+                continue
+            if not rules.release_rejections:
+                slots -= 1
             b = market.get(k)
             path = minutes.get(k, {})
             early = path.get(observed)
@@ -246,18 +272,29 @@ def replay(
                 cap = min(cap, entry_caps[k])
             weight = overlay.weight(code, d, dd0) if overlay else 0.2
             log.update(weight=weight)
-            qty = shares(min(equity0 * weight, available), cap / scale)
+            spendable = max(0.0, available - committed - equity0 * reserve)
+            qty = shares(min(equity0 * weight, spendable), cap / scale)
             log.update(requested=qty, limit=cap / scale)
             if not qty:
                 log.update(status="cash_or_lot")
                 continue
+            if rules.release_rejections:
+                slots -= 1
+            if rules.reserve_cash:
+                # A concurrent order cannot spend the difference before execution.
+                limit_value = qty * cap / scale
+                committed += limit_value + fee(limit_value, True)
             n, value, detail = match(path, observed + 1, qty, cap, True, policy, scale)
             if not n:
+                if rules.release_rejections:
+                    pending_slots += 1
                 log.update(status="unfilled")
                 continue
             charge = fee(value, True)
             cash -= value + charge
             available -= value + charge
+            if rules.reserve_cash:
+                committed -= value + charge
             book[code] = dict(
                 entry=d,
                 i=i,

@@ -44,7 +44,7 @@ def gates(history, idx, calendar):
     return flags
 
 
-def plans(a, m, b, flags, threshold=0.2, gain=0.07, industry=False, original=False):
+def plans(a, m, b, flags, threshold=0.2, gain=0.07, industry=False, original=False, both_windows=False):
     wide = flags.groups if industry else flags.wide
     open_days = flags.index[flags.confirm & wide.ge(threshold)]
     x = a[
@@ -78,7 +78,9 @@ def plans(a, m, b, flags, threshold=0.2, gain=0.07, industry=False, original=Fal
     late = late.sort_values(
         ["dt", "score", "ts_code"], ascending=[True, False, True]
     ).drop_duplicates("dt")
-    extra = pd.concat([morning, late[KEY + ["decision"]]]).drop_duplicates("dt")
+    extra = pd.concat([morning, late[KEY + ["decision"]]])
+    if not both_windows:
+        extra = extra.drop_duplicates("dt")
     return pd.concat([x[KEY].assign(decision=0), extra]).drop_duplicates(KEY)
 
 
@@ -125,6 +127,8 @@ def simulate(
     stress=False,
     omit=(),
     original=False,
+    budget_factory=Budget,
+    window_rules=None,
 ):
     ix = {d: i for i, d in enumerate(days)}
     picks = {}
@@ -156,7 +160,7 @@ def simulate(
     policy = (
         Policy(delay=1, participation=0.001, slippage=0.003) if stress else Policy()
     )
-    allocation = Budget(roles, flags.breadth.to_dict(), extra, {})
+    allocation = budget_factory(roles, flags.breadth.to_dict(), extra, {})
     risk = flags.risk.to_dict()
     nav, orders = replay(
         days,
@@ -172,6 +176,7 @@ def simulate(
         entry_times=extra,
         exit_clock=clock,
         cache_horizon=len(days),
+        window_rules=window_rules,
     )
     v = pd.DataFrame(nav)
     t = pd.DataFrame(orders)

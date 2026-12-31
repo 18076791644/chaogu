@@ -1,0 +1,31 @@
+{
+  "cut": "20251231",
+  "winner": "second",
+  "floor": -0.024036200000000313,
+  "risk_lead": "small3",
+  "variants": [
+    "V6",
+    "swap",
+    "release",
+    "cash",
+    "strict",
+    "second",
+    "dual",
+    "dual_second",
+    "dual_reserve",
+    "flat20",
+    "flat30",
+    "small1",
+    "small2",
+    "small3",
+    "large3",
+    "brake",
+    "no1",
+    "no2",
+    "no3"
+  ],
+  "table": "fc8f092db0fedf388ded3db71d80da1a01f06e10f13fddbc806f8fe10745385a",
+  "source": "747bfdcbda02342514dd0febb3195c0058dd91750dd1e3a09fff849cbc4f5f26",
+  "engine": "2e36e3a4ff516bcbf5fe98fefb2bced266eef5eb5fa874bfd662084ab22df071",
+  "account": "4bae4b59674960270921d45bf687f18193e6ad2da3cdf531e5d5bd987f50cdb7"
+}
