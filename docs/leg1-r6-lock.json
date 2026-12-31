@@ -1,0 +1,20 @@
+{
+  "cut": "20251231",
+  "winner": "G75P0T0R2",
+  "diagnostics": [
+    "G80P2T1R2",
+    "G70P2T1R2",
+    "G80P0T1R2",
+    "G80P2T0R2",
+    "G80P2T1R0",
+    "G70P0T1R2",
+    "G70P0T0R2",
+    "G70P0T0R0",
+    "G75P1T0R2",
+    "G80P0T0R2",
+    "G80P1T0R2"
+  ],
+  "script": "554ee854f9eed549baeccccdbcd25b9453835f43115bf09231055f098c7a6a56",
+  "audit": "532bcad24d5b3b5e923c3feb479d3869f3a2ee1972746ae5402966449cf9ebcd",
+  "scores": "9f8bde624ecd2666ccfc52f7c434a3dde53af7c28baa08589fc0716d62d1baf4"
+}

@@ -11,7 +11,7 @@ from .policy import CONTROL, grid, decide, SHIELDS
 COLS = ["mode", "tight", "split", "shield"]
 
 
-def assemble(dest, end, configs):
+def assemble(dest, end, configs, *, policy=decide):
     cal = read("cal", end)
     days = cal.loc[cal.dt >= START, "dt"].tolist()
     h = read("history", end)
@@ -32,7 +32,7 @@ def assemble(dest, end, configs):
         mode = cfg[0]
         if mode not in scores:
             scores[mode] = read(mode + "/scores", end, root=dest)
-        sets[name] = decide(cfg, scores[mode], best, b, flags, events, cal, ctx)
+        sets[name] = policy(cfg, scores[mode], best, b, flags, events, cal, ctx)
         if tuple(cfg) == ("original", False, True, "none"):
             ref = read("policy_feb_1_1", end)
             pd.testing.assert_frame_equal(
