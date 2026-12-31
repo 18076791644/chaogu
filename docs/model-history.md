@@ -10,6 +10,30 @@
 |V2，a354df7|[构建步骤与逐项消融](bridge-61-to-free.md)，冻结 33.16%，加确认 48.22%，分腿且突破从 20250206 起训 58.41%|bridge/state，后两版对应 policy_breakout_0_1 和 policy_feb_1_1|
 |V3，父版 V2|[训练、对照与完整命令](free-vs-paid-final.md)，a865c81 锁定，3efa55f 验收。b643434 仅增加推理适配器，提交标题重复|free_v3/dev 与 validation。D116 Free_Max 65.38%，D000 Free_Balanced 48.22%，D150 Only23 61.82%|
 
+## 如何查历史训练记录
+
+2026-12-31 补录，数据来自提交 5b83f51。按下表的目录前缀过滤模型表的 artifact 或训练折表的 source。路径相对于仓库外的 ../audit_free/。
+
+|研究阶段|目录前缀|模型文件数|训练折记录数|
+|---|---|---:|---:|
+|[付费原版与消融](hold-129-autopsy.md)|autopsy/|9|102|
+|[原架构免费特征消融](free-hold-ablation.md)|hold_free/|216|216|
+|[Route B](route-b.md)|route_b/|180|186|
+|[V2 桥接与消融](bridge-61-to-free.md)|bridge/|188|192|
+|[V3 开发与验收](free-vs-paid-final.md)|free_v3/|192|192|
+|[首板逆向第一轮](leg1-reverse.md)|leg1_r1/|420|1440|
+|历史重训|newfit/|72|20|
+|历史重拟合|refit/|4|0|
+|轻量模型|lite-models/|14|0|
+
+1. 在[模型清单](training/models.csv)查找文件名，记录 recipe、实际树数及文件 SHA-256。用 recipe 在[参数和特征表](training/recipes.csv)查训练目标、超参数和有序特征。1,295 个文件共用 66 种配置。
+2. 在[训练折表](training/folds.csv)按来源、变体、预测头和时间定位样本数及标签边界。boundary_type 中 training_cut 表示训练切点，prediction_start 表示预测起点，session_index 表示交易日序号。period 为空时结合原始记录与边界核对。2,348 行记录与模型文件并非一一对应，0 表示未归档该类记录。
+3. 季度确认模型另查[岭回归系数表](training/ridge.csv)，按 source 和 period 筛选每期各项权重，共 126 行。
+
+例如，查 Free_Max 的 2025 年 7 月首板先验模型，模型清单中 `free_v3/validation/chips/202507_prior.txt` 对应配置 `33b33fb1b71c700d`，实际 80 棵树。训练折表中 `free_v3/validation/folds.csv` 的 chips、prior、20250701 这一行有 3,810 个样本，标签最晚于 20250630 可知。
+
+本地归档齐全时，在仓库根目录运行 `python scripts/archive_model_history.py ../audit_free/history_export_20261231` 可重新导出四张表。每次使用尚不存在的新目录。脚本读取已有产物，不重新训练。复现实验还需各阶段文档所列的数据、源码与锁定配置。
+
 ## V3 训练细节
 
 仓库根目录设置 PYTHONPATH=src。Python 3.13.5、LightGBM 4.7.0、pandas 2.2.3、DuckDB 2.0.1。先按 V2 文档建立白名单面板，再按 V3 文档依次执行 model、replay lock、replay validate。模型在本地按年月和头存储。Git 保留 [候选表](free-v3-development.csv)、[锁](free-v3-lock.json)、[训练折](free-v3-folds.csv)、[情景表](free-v3-validation.csv) 和实现。
