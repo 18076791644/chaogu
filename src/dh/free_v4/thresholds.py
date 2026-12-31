@@ -17,7 +17,7 @@ from .heads import aligned
 SOURCE = BASE.parent / "leg1_r5"
 GRID = list(product((80, 75, 70), (2, 1, 0), (True, False), (2, 0)))
 BASELINE = GRID[0]
-# Single changes, interaction of gain and premium, all relaxed, paid cutoffs.
+# Single changes, interaction of gain and premium, all relaxed, original cutoffs.
 CHECKS = [
     BASELINE,
     (70, 2, True, 2),
