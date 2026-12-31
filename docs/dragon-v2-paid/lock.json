@@ -1,0 +1,54 @@
+{
+  "code": "fda8b0cd8a94d9c97bcc81746281c34b2d3756ff95936b1833df86dc066cdcba",
+  "dev": "21bfc87ba7f4a353d03204f960ea4da9214fff2f0e945c2a8ea9a54bda167d0e",
+  "arms": {
+    "A": [],
+    "B": [
+      "auc_share",
+      "auc_rel5"
+    ],
+    "C": [
+      "seal_cash",
+      "real_first",
+      "real_last",
+      "real_reopen"
+    ],
+    "D": [
+      "listed",
+      "board_net",
+      "inst",
+      "big_flow",
+      "winner",
+      "spread"
+    ],
+    "E": [
+      "auc_share",
+      "auc_rel5",
+      "seal_cash",
+      "real_first",
+      "real_last",
+      "real_reopen",
+      "listed",
+      "board_net",
+      "inst",
+      "big_flow",
+      "winner",
+      "spread"
+    ],
+    "F": [
+      "auc_share",
+      "auc_rel5",
+      "seal_cash",
+      "real_first",
+      "real_last",
+      "real_reopen"
+    ],
+    "R": [
+      "auc_share",
+      "auc_rel5"
+    ]
+  },
+  "primary": "B minus A; paired, no test reselection",
+  "best_dev": "D",
+  "selection": "highest lower dev return, ties in listed order; research only"
+}
