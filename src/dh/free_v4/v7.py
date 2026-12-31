@@ -199,6 +199,27 @@ def policy(cfg, a, best, b, flags, events, cal, ctx):
     return check.loc[check.decision.eq(0) | ~check.trap.fillna(True), p.columns]
 
 
+def replay_complete(sessions, args, plan, stress, omit):
+    from dh.free_v3.model import db, STATE
+
+    extended = set()
+    while True:
+        info, v, t = simulate(sessions, plan=plan, stress=stress, omit=omit, **args)
+        missing = set(t.loc[t.held >= 15, "code"]) - extended
+        if not missing:
+            return info, v, t
+        with db() as c:
+            c.register("codes", pd.DataFrame({"ts_code": sorted(missing)}))
+            c.read_parquet(str(STATE / "bars.parquet")).create_view("bars")
+            bars = c.execute(
+                "select * from bars semi join codes using(ts_code) where dt between ? and ? and minute_no between 31 and 41",
+                [START, sessions[-1]],
+            ).df()
+            for r in bars.itertuples():
+                args["paths"].setdefault((r.ts_code, r.dt), {})[r.minute_no] = r
+        extended.update(missing)
+
+
 def audit(dest, end):
     dev = end == DEV
     days, sets, args = assemble(
@@ -229,15 +250,15 @@ def audit(dest, end):
                     else d > DEV if case == "restart2026" else True
                 )
             ]
-            info, v, t = simulate(
+            info, v, t = replay_complete(
                 sessions,
+                args,
                 plan=p,
                 stress=case.endswith("stress"),
                 omit=own if case == "omit5" else common if case == "same5" else (),
-                **args,
             )
             # Preserve unpriced holdings at their last mark and flag affected scenarios.
-            assert info["stale"] == v.stale.sum() and t.held.max() < 15
+            assert info["stale"] == v.stale.sum()
             if info["stale"]:
                 print(name, case, "missing marks", info["stale"], flush=True)
             if case == "normal":
