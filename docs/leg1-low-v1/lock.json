@@ -1,0 +1,39 @@
+{
+  "winner": "book_strict",
+  "eligible": true,
+  "cut": "20251231",
+  "rules": {
+    "min_each": 10,
+    "choice": "solo max min ret; tie by declared order; no eligible = diagnostic only",
+    "primary": "09:35 1%-5.5% top one",
+    "clocks": [
+      32,
+      35,
+      45
+    ],
+    "alpha": 100,
+    "seed": 20261231,
+    "n": 500,
+    "A": "full and restart, solo positive both, both orders >=no1 stress and both return/dd",
+    "B": "full both modes fills>=20 sealed <=5%, omit3 and omit5 profitable solo, positive restart",
+    "C": "full solo at least 7 of 9 both positive, median stress >= half baseline stress and >0",
+    "D": "one sided matched signal day p<=.05 both costs full"
+  },
+  "hashes": {
+    "low_coverage": "ce8d259d7d8d0296b49ee5ee8af9eca4ebf61fc43a7e0900cd023c93a2ab716d",
+    "low_extract": "98d49029483dbde3111944b9eb8fa6d549a4f1a7291dc502b41ad3ce2e514f66",
+    "low_panel": "fe7930d7a5116c995d1402a6d26b6597c69a9c6a198e850bb02c8af1301daf95",
+    "low_engine": "5d0723d957b4dde87bb09596b669f11fb76b895e250837102829aa17c0d53adb",
+    "low_book": "9f4d1a0c9c7cbc4618214163ec227b84eedf34da26a4c284bafc132c7007f737",
+    "low_accept": "af24b4e88c55780c7c8fe7622442ceb3cca687119ad8afefa0e59f95a602acf4",
+    "dev.csv": "0495e48c7dd627cbfdc48687cb67cbe0c42e785632ccdaea582d72b2ad82144e",
+    "timing_dev.csv": "8bb425ac33faa1df63ffa93c9e8673980e012d1a337ecc8c58fe0072f0f83c29",
+    "coverage.csv": "add079c55a26502ab5afb8d8693045122b2c74de76c5bd22c77c1ae7b41b17b4",
+    "snapshot.txt": "8c7c4262b14d17a001adeb9eedec6f3ef3b4ba4bb186b9282a1b8ee67c442a25",
+    "dev/summary.parquet": "9a6e7edf5781a57ecadd62fb9f89621eb8248e6f9d4c56de0895ec8f53c9a1ce",
+    "dev/p35.parquet": "f351e0353e4e438c829f2f50043c4599d6b9b8688ed71dd9674da8c12b38b3a7",
+    "dev/p45.parquet": "3c57b2a698cd27d28cae71cbfc768d6f5b0000532d671eab765e682a74cdce8d",
+    "dev/p32.parquet": "5b014cb951cb01ec52a9713cc75c0abe65a1c32e332671b5844fae3604b4af29",
+    "dev/score.csv": "9270a6ce0b5d219eb98d0f22c336cc6e7aa9bfbfd90961ad7b56b1c58e82d5a6"
+  }
+}
