@@ -31,6 +31,9 @@ def publish(day, frame, cache, jobs, failed):
             complete=0,
             excluded=sorted(set(frame.ts_code) - {j[2] for j in jobs}),
         )
+        from realtime_free import include
+
+        include(day, out, report)
         frame.to_parquet(out / "daily.parquet", index=False, compression="zstd")
         for name, cols in {
             "daily_basic": [
