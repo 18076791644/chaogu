@@ -1,0 +1,19 @@
+{
+  "cut": "20251231",
+  "versions": [
+    "V6",
+    "V7A",
+    "V7B",
+    "V7C",
+    "V7D",
+    "V7E",
+    "V7F"
+  ],
+  "lead": "V7F",
+  "delta": -0.005153199999999802,
+  "script": "e4fa6014afc1a30a4054b7bdc998930622fa3a0df5f125e851380091d5005690",
+  "labels_script": "b133c70b8e0904189d9ca5991c567767cf7b979bf2668d6c9ca0dfb4358f22f5",
+  "folds.csv": "0c27a33246e7883fbaea4e19304522d26c51cf3bb234cb3ec3b13f10a35d6ecf",
+  "audit.csv": "bd8eeb64384ae62a509ba15015157ad2965ccc2893c0c16cef2a018c64e6696e",
+  "models/scores.parquet": "03190e64a65678a8ae4116aa34f4317dc56245c45a6d733586ab18c9e46a6c97"
+}
