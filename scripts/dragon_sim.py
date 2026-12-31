@@ -1,4 +1,4 @@
-"""Research-only V8 strict replay derived from dh.sim.minute_fills; no live hooks."""
+"""Research-only V8 strict replay based on dh.sim.minute_fills; no live hooks."""
 
 from math import floor, isfinite
 from dh.sim.minute_fills import valid, match, WindowRules

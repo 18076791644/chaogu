@@ -1,0 +1,26 @@
+{
+  "cut": "20251231",
+  "winner": "dragon_ml",
+  "seed": 20261231,
+  "clock": 32,
+  "hashes": {
+    "dragon_accept.py": "49be9de8e645b152d1046d0a82cc0c8f88ac1a680efa8c4dddf0310c8e02841c",
+    "dragon_account.py": "17354abb92e50aad210b5dd31d47d15e35957a10a703b2dad94b732049392825",
+    "dragon_data.py": "627c4edca5c3339990559d92d775b808fffb2006b30e86bbf84954fe4dceddcb",
+    "dragon_dev.py": "dc4ba1f94ab677f9022c1f21e2e5c05e6d51f54a9adfe0ca1daae3d48e5b54bf",
+    "dragon_fill.py": "5c78ef873b2eee4444dc6061f5b398680b9c572da2168a52e1be7297cd7545bd",
+    "dragon_panel.py": "df6aafdaf87cbab3ac2560f12802a131f4aa1ad92aa399e0fcfde67396520f7b",
+    "dragon_profile.py": "0799365eff4d3e63b5e939222d28bafe5cefce06494af35ca5149f4e7f5f0654",
+    "dragon_rules.py": "722326bd382ef8f7e021da00d44793c3fefe44dd95ac23989c296cd5535745db",
+    "dragon_sim.py": "30aff8fe8d8a3f655da6cd534060c69896d576a5f8166d12c54c64b4956e023f",
+    "clock.txt": "e29c9c180c6279b0b02abd6a1801c7c04082cf486ec027aa13515e4f3884bb6b",
+    "profile.csv": "8de550463b10601500de9575843521df264c66bf2844e969289a324a13756dc9",
+    "dev.csv": "d4b1616733d70c4b19ea2182f8cded770f08c744f43854f2100359ea1d81b7d6",
+    "plans.csv": "c53aa307e53954d02091da8971271367d5df06e0cb530dbf5a0582d81f93c668",
+    "files.txt": "f08c0f02c050b0ddfaabb0c6a902076d55ca8d6735eebd316aa718ecbe325bd6",
+    "dev/folds.csv": "adba72acee00b001b87840c2f516bfe28bae8f15d06df9e26a0f96b8ff0c4c4e",
+    "dev/panel32.parquet": "555dce374725c443d6934ee35c667f30df158c7806b4c540678ca37997c11125"
+  },
+  "selection": "maximize min normal and stress; declared order breaks ties; sentiment, sweep, solo",
+  "diagnostic": "31/32/33 x -0.5/0/+0.5pp, 500 same-day random draws; no reselection"
+}
