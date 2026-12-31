@@ -1,0 +1,10 @@
+{
+  "cut": "20251231",
+  "script": "585100639662934e1da6e8c774431819e10ba3aeca1bd327a0b9a222478528d8",
+  "audit": "3f86486cae498695612db02e727ffd9b8555c0de47e847833b2be99fcdf83b77",
+  "folds": "cd609f7acfece47224b5b87314f88bf48c9266ce78fc0c85bfed8a415c76731d",
+  "picks": {
+    "Max_both": "both",
+    "Day5_both": "both"
+  }
+}
