@@ -183,8 +183,9 @@ def simulate(
     for col in "entry code qty fee pnl side day status".split():
         if col not in t:
             t[col] = pd.Series(index=t.index, dtype=float)
+    leg_by_minute = {0: 1, 60: 3, **dict.fromkeys(range(33, 41), 2)}
     t["leg"] = [
-        {0: 1, 35: 2, 60: 3}[extra.get((r.code, r.entry), 0)] for r in t.itertuples()
+        leg_by_minute[extra.get((r.code, r.entry), 0)] for r in t.itertuples()
     ]
     ev = [
         (k, d)
