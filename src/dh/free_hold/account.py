@@ -129,6 +129,7 @@ def simulate(
     original=False,
     budget_factory=Budget,
     window_rules=None,
+    return_ledger=False,
 ):
     ix = {d: i for i, d in enumerate(days)}
     picks = {}
@@ -178,6 +179,8 @@ def simulate(
         cache_horizon=len(days),
         window_rules=window_rules,
     )
+    if return_ledger:
+        return nav, orders
     v = pd.DataFrame(nav)
     t = pd.DataFrame(orders)
     for col in "entry code qty fee pnl side day status".split():
